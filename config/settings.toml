@@ -1,0 +1,38 @@
+# Advisor Prep settings. Environment variables override (ADVISOR_PREP_<SECTION>_<KEY>).
+
+[app]
+# synthetic = fake patients only (before IT approval). real = identified data, Spark only.
+data_mode = "synthetic"
+db_path = "data/advisor_prep.sqlite3"
+host = "127.0.0.1"
+port = 8400
+# Allows the development-only paste box and the built-in synthetic test set in the New case form.
+dev_inputs = true
+
+[retention]
+days_after_final_determination = 30
+max_case_age_days = 120
+
+[model]
+# Any OpenAI-compatible endpoint (vLLM or TensorFold on the Spark). Not Ollama.
+# extractor = heuristic runs without a model (offline baseline, used by tests).
+extractor = "heuristic"
+base_url = "http://127.0.0.1:8000/v1"
+model = "nvidia/Nemotron-3.5-Bolt-74B-A9B"
+api_key = ""
+timeout_seconds = 600
+temperature = 0.0
+
+[timeline]
+# A two-midnight expectation counts as "documented at the time of the admission decision" when the
+# note was written no later than this many hours after the admission order.
+admission_window_hours = 12
+# Medicare recertification threshold in hospital days. UNCONFIRMED (open question 4).
+recert_day = 12
+
+[fhir]
+# Epic standard data interface. Synthetic mode only allows the public test environment.
+base_url = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"
+token_url = "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/token"
+client_id = ""
+private_key_path = ""

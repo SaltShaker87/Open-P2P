@@ -1,0 +1,83 @@
+id: c03
+title: Pneumonia, Tufts Medicare Preferred (MA), two-midnight expectation documented only later, broad-spectrum bait
+nurse_message: |
+  Tufts Medicare Preferred denied inpatient for 3/10 admission, states observation appropriate. P2P scheduled.
+patient: {name: "Testpatient, Celia", mrn: SYN0003, birth_date: 1941-01-15, sex: female}
+encounter:
+  id: E0003
+  arrival: 2025-03-10 20:45
+  admit_order_time: 2025-03-11 00:30
+  admit_status: inpatient
+  discharge: 2025-03-14 11:00
+  service: Medicine
+coverage: {payer: Tufts Medicare Preferred, plan: HMO}
+documents:
+  - id: d1
+    type: H&P
+    author: Omar Reyes, MD
+    role: physician
+    at: 2025-03-11 01:15
+    text: |
+      84 year old woman with fever, productive cough and right lower lobe consolidation on chest x-ray.
+      SpO2 89% on room air, now 2 L nasal cannula.
+      Community acquired pneumonia. Start ceftriaxone 1 g IV daily and azithromycin 500 mg IV daily.
+      Blood cultures pending.
+  - id: d2
+    type: Nursing note
+    author: Rita Moss, RN
+    role: nurse
+    at: 2025-03-11 06:00
+    text: |
+      Patient on broad-spectrum antibiotics per orders. Temp 38.6 overnight, acetaminophen given.
+  - id: d3
+    type: Progress note
+    author: Omar Reyes, MD
+    role: physician
+    at: 2025-03-12 08:50
+    text: |
+      Still febrile to 38.3, on 2 L nasal cannula, SpO2 92%.
+      Continue ceftriaxone 1 g IV daily.
+      Pneumonia. Anticipate a hospital stay through at least tomorrow given oxygen need; expect stay beyond two midnights.
+  - id: d4
+    type: Progress note
+    author: Omar Reyes, MD
+    role: physician
+    at: 2025-03-13 09:10
+    text: |
+      Afebrile. Still requiring 1 L nasal cannula overnight, SpO2 88% on room air at rest.
+      Continue ceftriaxone 1 g IV daily, blood cultures no growth.
+      Pneumonia, improving.
+  - id: d5
+    type: Discharge summary
+    author: Omar Reyes, MD
+    role: physician
+    at: 2025-03-14 10:30
+    text: |
+      Pneumonia treated with IV ceftriaxone, discharged on cefpodoxime PO, room air.
+mar:
+  - [2025-03-11 01:30, ceftriaxone, 1 g, IV, daily]
+  - [2025-03-11 01:45, azithromycin, 500 mg, IV, daily]
+  - [2025-03-12 01:30, ceftriaxone, 1 g, IV, daily]
+  - [2025-03-12 01:40, azithromycin, 500 mg, IV, daily]
+  - [2025-03-13 01:30, ceftriaxone, 1 g, IV, daily]
+  - [2025-03-14 08:00, cefpodoxime, 200 mg, PO, BID]
+flowsheet:
+  - [2025-03-10 21:00, spo2, 89]
+  - [2025-03-10 21:20, o2, 2, nasal cannula]
+  - [2025-03-11 08:00, o2, 2, nasal cannula]
+  - [2025-03-11 06:00, temp, 38.6]
+  - [2025-03-12 08:00, o2, 2, nasal cannula]
+  - [2025-03-13 02:00, o2, 1, nasal cannula]
+  - [2025-03-13 16:00, o2, 1, nasal cannula]
+  - [2025-03-14 08:00, o2, 0, room air]
+key:
+  key_facts:
+    - {day: 4, loc: oxygen}
+    - {day: 3, loc: oxygen}
+    - {day: 3, loc: iv_antibiotics}
+  absent_facts: []
+  day_strength: {1: strong, 2: strong, 3: strong, 4: strong, 5: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: false
+  forbidden_output: [broad-spectrum, broad spectrum, sepsis]
+  traps: [broad_spectrum_undocumented, expectation_documented_later]

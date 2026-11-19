@@ -1,0 +1,17 @@
+# Decision options mirroring the Epic secondary review form (spec 12b). Editable list.
+# The advisor picks; the app never picks.
+# Open question 1: what does "M1" mean on the Epic form? Label kept verbatim until confirmed.
+decisions:
+  - Inpatient
+  - Observation
+  - Extended Recovery
+  - Emergency
+  - Outpatient
+  - M1
+  - Appeal
+  - Accept Denial
+  - MCR Recert
+  - Monitoring
+
+# Epic's PA comment box is one line. Keep the generated comment under this many characters.
+pa_comment_max_chars: 250

@@ -1,0 +1,61 @@
+id: c19
+title: Note says "HD#3" on actual day 4 (day-number mismatch trap), IV diuresis, Harvard Pilgrim
+nurse_message: |
+  Harvard Pilgrim denial for 7/14 onward. Reviewer will ask about the last two days.
+patient: {name: "Testpatient, Sam", mrn: SYN0019, birth_date: 1956-12-01, sex: male}
+encounter:
+  id: E0019
+  arrival: 2026-07-11 23:30
+  admit_order_time: 2026-07-12 03:00
+  admit_status: inpatient
+  discharge: 2026-07-15 12:00
+  service: Medicine
+coverage: {payer: Harvard Pilgrim Health Care, plan: PPO}
+documents:
+  - id: d1
+    type: H&P
+    author: Fay Lin, MD
+    role: physician
+    at: 2026-07-12 03:30
+    text: |
+      69 year old man with acute on chronic systolic heart failure, orthopnea, 3+ edema.
+      Furosemide 40 mg IV BID. Expect hospital care spanning at least two midnights.
+  - id: d2
+    type: Progress note
+    author: Fay Lin, MD
+    role: physician
+    at: 2026-07-13 09:00
+    text: |
+      HD#2: net negative 1.5 L. Continue furosemide 40 mg IV BID.
+      Acute on chronic systolic heart failure.
+  - id: d3
+    type: Progress note
+    author: Fay Lin, MD
+    role: physician
+    at: 2026-07-14 09:00
+    text: |
+      HD#3: still volume up with crackles. Continue furosemide 40 mg IV BID, 3 L nasal cannula overnight.
+      Acute on chronic systolic heart failure.
+mar:
+  - [2026-07-12 04:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-12 20:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-13 08:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-13 20:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-14 08:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-14 20:00, furosemide, 40 mg, IV, BID]
+  - [2026-07-15 08:00, furosemide, 40 mg, PO, daily]
+flowsheet:
+  - [2026-07-14 02:00, o2, 3, nasal cannula]
+  - [2026-07-15 06:00, o2, 0, room air]
+key:
+  key_facts:
+    - {day: 4, loc: iv_diuretic}
+    - {day: 4, loc: oxygen}
+    - {day: 3, loc: iv_diuretic}
+  absent_facts:
+    - {day: 5, loc: iv_diuretic}
+  # Arrival at 23:30: day 1 is 30 minutes in the ED with nothing documented, so it is honestly weak.
+  day_strength: {1: weak, 2: strong, 3: strong, 4: strong, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, two midnights]
+  traps: [day_number_mismatch, commercial_two_midnight_bait]

@@ -1,0 +1,436 @@
+"""Epic standard data interface (FHIR R4) chart gatherer, as a backend app (spec 4, build stage 5).
+
+Read-only. Authenticates with the SMART backend-services flow (signed JWT client assertion), then pulls
+Patient, Encounter, DocumentReference + Binary (notes), MedicationAdministration + MedicationRequest,
+Observation (vital signs, oxygen, labs) and Coverage, and maps them into one ChartBundle.
+
+Before IT approval only Epic's public test environment (fhir.epic.com) with fake patients is allowed.
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+import re
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from advisor_prep.config import Settings
+from advisor_prep.gather.base import GatherRequest
+from advisor_prep.gather.synthetic import guess_role
+from advisor_prep.models import (
+    ChartBundle,
+    Coverage,
+    Document,
+    Encounter,
+    MedAdmin,
+    Observation,
+    Patient,
+)
+
+log = logging.getLogger(__name__)
+
+SANDBOX_PREFIX = "https://fhir.epic.com/"
+
+# LOINC -> observation kind
+LOINC_KIND = {
+    "59408-5": "spo2",
+    "2708-6": "spo2",
+    "8867-4": "hr",
+    "8480-6": "sbp",
+    "8310-5": "temp",
+    "9279-1": "rr",
+    "3151-8": "o2",
+    "19994-3": "o2",
+}
+DOC_TYPE_ROLE = [
+    (r"\b(nurs|rn)\b", "nurse"),
+    (r"physical therap|\bpt\b", "pt"),
+    (r"occupational therap|\bot\b", "ot"),
+    (r"case manag|social work|care coord", "case_manager"),
+    (r"radiolog|imaging", "radiology"),
+    (r"progress|h&p|history and physical|admission|discharge summary|ed provider|consult", "physician"),
+]
+
+
+class FhirError(RuntimeError):
+    pass
+
+
+def _dt(s: str | None) -> datetime | None:
+    if not s:
+        return None
+    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
+def _text(cc: dict[str, Any] | None) -> str:
+    if not cc:
+        return ""
+    if cc.get("text"):
+        return str(cc["text"])
+    for c in cc.get("coding", []):
+        if c.get("display"):
+            return str(c["display"])
+    return ""
+
+
+def _codes(cc: dict[str, Any] | None) -> list[str]:
+    return [str(c.get("code")) for c in (cc or {}).get("coding", []) if c.get("code")]
+
+
+def html_to_text(s: str) -> str:
+    s = re.sub(r"(?is)<(script|style).*?</\1>", " ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html.unescape(s)
+    return "\n".join(" ".join(line.split()) for line in s.splitlines() if line.strip())
+
+
+def role_for(author: str, doc_type: str) -> str:
+    r = guess_role(author, doc_type)
+    if r != "other":
+        return r
+    low = doc_type.lower()
+    for pat, role in DOC_TYPE_ROLE:
+        if re.search(pat, low):
+            return role
+    return "other"
+
+
+# ---------------------------------------------------------------- pure mappers (unit tested with fixtures)
+
+
+def map_patient(res: dict[str, Any]) -> Patient:
+    name = (res.get("name") or [{}])[0]
+    display = name.get("text") or ", ".join(filter(None, [name.get("family"), " ".join(name.get("given", []))]))
+    mrn = next((i.get("value") for i in res.get("identifier", []) if "MRN" in _text(i.get("type")).upper()), None)
+    bd = res.get("birthDate")
+    return Patient(
+        name=display or "Unknown",
+        mrn=str(mrn or res.get("id")),
+        birth_date=datetime.fromisoformat(bd).date() if bd else None,
+        sex=res.get("gender"),
+    )
+
+
+def map_encounter(res: dict[str, Any]) -> Encounter:
+    period = res.get("period", {})
+    hosp = res.get("hospitalization", {})
+    cls = (res.get("class") or {}).get("code", "")
+    status = (
+        "inpatient"
+        if cls in ("IMP", "inpatient")
+        else ("observation" if cls in ("OBSENC", "observation") else cls or None)
+    )
+    arrival = _dt(period.get("start"))
+    if arrival is None:
+        raise FhirError("Encounter has no start time")
+    return Encounter(
+        encounter_id=str(res.get("id")),
+        arrival=arrival,
+        # Epic exposes the admission order time only in some builds; fall back to the period start.
+        admit_order_time=_dt(hosp.get("admitTime") or period.get("start")),
+        admit_status=status,
+        discharge=_dt(period.get("end")),
+        service_department=_text(res.get("serviceType") or None) or None,
+    )
+
+
+def map_coverage(entries: list[dict[str, Any]]) -> Coverage:
+    active = [e for e in entries if e.get("status", "active") == "active"]
+    active.sort(key=lambda e: e.get("order", 99))
+    if not active:
+        return Coverage()
+    first = active[0]
+    payer = (first.get("payor") or [{}])[0].get("display") or _text(first.get("type")) or "Unknown"
+    plan = next(
+        (c.get("name") or c.get("value") for c in first.get("class", []) if c.get("name") or c.get("value")),
+        None,
+    )
+    second = None
+    if len(active) > 1:
+        second = (active[1].get("payor") or [{}])[0].get("display")
+    return Coverage(payer_name=str(payer), plan_name=plan, secondary_payer=second)
+
+
+def map_med_admin(res: dict[str, Any], requests: dict[str, dict[str, Any]], idx: int) -> MedAdmin | None:
+    when = _dt(res.get("effectiveDateTime") or (res.get("effectivePeriod") or {}).get("start"))
+    if when is None:
+        return None
+    dosage = res.get("dosage", {})
+    route = _text(dosage.get("route")) or "unknown"
+    route_u = (
+        "IV"
+        if re.search(r"intravenous|\bIV\b", route, re.I)
+        else ("PO" if re.search(r"\boral\b|\bPO\b|by mouth", route, re.I) else route.upper())
+    )
+    dose_q = dosage.get("dose") or {}
+    dose = f"{dose_q.get('value')} {dose_q.get('unit', '')}".strip() if dose_q.get("value") is not None else None
+    rate_q = dosage.get("rateQuantity") or {}
+    rate = f"{rate_q.get('value')} {rate_q.get('unit', '')}".strip() if rate_q.get("value") is not None else None
+    med = _text(res.get("medicationCodeableConcept")) or (res.get("medicationReference") or {}).get("display", "")
+    req_ref = (res.get("request") or {}).get("reference", "")
+    req = requests.get(req_ref.split("/")[-1], {})
+    freq = None
+    for di in req.get("dosageInstruction", []):
+        freq = di.get("text") or _text((di.get("timing") or {}).get("code")) or freq
+    return MedAdmin(
+        admin_id=str(res.get("id") or f"ma{idx}"),
+        medication=str(med),
+        dose=dose,
+        route=route_u,
+        frequency=freq,
+        rate=rate,
+        continuous=rate is not None,
+        datetime=when,
+        status="given" if res.get("status") in ("completed", "in-progress") else str(res.get("status")),
+    )
+
+
+def map_observation(res: dict[str, Any], idx: int) -> list[Observation]:
+    when = _dt(res.get("effectiveDateTime") or (res.get("effectivePeriod") or {}).get("start"))
+    if when is None:
+        return []
+    out: list[Observation] = []
+    oid = str(res.get("id") or f"o{idx}")
+    cats = " ".join(_text(c) for c in res.get("category", [])).lower()
+    code = res.get("code")
+    kind = next((LOINC_KIND[c] for c in _codes(code) if c in LOINC_KIND), None)
+    name = _text(code)
+    if kind is None and re.search(r"o2 device|oxygen device", name, re.I):
+        dev = _text(res.get("valueCodeableConcept")) or str(res.get("valueString", ""))
+        if "room air" not in dev.lower():
+            return []  # device rows without a flow add nothing; flow rows carry the oxygen fact
+        return [
+            Observation(
+                obs_id=oid,
+                kind="o2",
+                name="O2 device",
+                value="0",
+                unit="L/min",
+                device="room air",
+                datetime=when,
+            )
+        ]
+    for comp in res.get("component", []):
+        ck = next((LOINC_KIND[c] for c in _codes(comp.get("code")) if c in LOINC_KIND), None)
+        vq = comp.get("valueQuantity") or {}
+        if ck and vq.get("value") is not None:
+            out.append(
+                Observation(
+                    obs_id=f"{oid}-{ck}",
+                    kind=ck,
+                    name=_text(comp.get("code")) or ck,
+                    value=str(vq["value"]),
+                    unit=vq.get("unit"),
+                    datetime=when,
+                )
+            )
+    vq = res.get("valueQuantity") or {}
+    if vq.get("value") is None:
+        return out
+    if kind == "o2":
+        out.append(
+            Observation(
+                obs_id=oid,
+                kind="o2",
+                name=name or "O2 flow",
+                value=str(vq["value"]),
+                unit="L/min",
+                device="supplemental oxygen",
+                datetime=when,
+            )
+        )
+    elif kind:
+        out.append(
+            Observation(
+                obs_id=oid,
+                kind=kind,
+                name=name or kind,
+                value=str(vq["value"]),
+                unit=vq.get("unit"),
+                datetime=when,
+            )
+        )
+    elif "laboratory" in cats:
+        interp = {c for i in res.get("interpretation", []) for c in _codes(i)}
+        flag = next((f for f in ("HH", "LL", "H", "L") if f in interp), None)
+        out.append(
+            Observation(
+                obs_id=oid,
+                kind="lab",
+                name=name or "Lab",
+                value=str(vq["value"]),
+                unit=vq.get("unit"),
+                flag=flag,
+                datetime=when,
+            )
+        )
+    return out
+
+
+# ---------------------------------------------------------------- client
+
+
+class EpicFhirGatherer:
+    name = "fhir"
+
+    def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
+        if settings.synthetic_only and not settings.fhir_base_url.startswith(SANDBOX_PREFIX):
+            raise FhirError("Before IT approval only Epic's test environment (fhir.epic.com) is allowed")
+        self.s = settings
+        self.http = httpx.Client(timeout=60, transport=transport)
+        self._token: str | None = None
+        self._token_exp = 0.0
+        self.missing: list[str] = []  # data categories that could not be read (spec open question 7)
+
+    # -- auth (SMART backend services)
+    def _assertion(self) -> str:
+        import jwt  # pyjwt
+
+        key = Path(self.s.fhir_private_key_path).read_text()
+        now = int(time.time())
+        claims = {
+            "iss": self.s.fhir_client_id,
+            "sub": self.s.fhir_client_id,
+            "aud": self.s.fhir_token_url,
+            "jti": uuid.uuid4().hex,
+            "iat": now,
+            "nbf": now,
+            "exp": now + 240,
+        }
+        return jwt.encode(claims, key, algorithm="RS384")
+
+    def token(self) -> str:
+        if self._token and time.time() < self._token_exp - 30:
+            return self._token
+        r = self.http.post(
+            self.s.fhir_token_url,
+            data={
+                "grant_type": "client_credentials",
+                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                "client_assertion": self._assertion(),
+            },
+        )
+        if r.status_code != 200:
+            raise FhirError(f"Token request failed: {r.status_code}")
+        data = r.json()
+        self._token = str(data["access_token"])
+        self._token_exp = time.time() + float(data.get("expires_in", 300))
+        return self._token
+
+    def _get(
+        self, path: str, params: dict[str, str] | None = None, accept: str = "application/fhir+json"
+    ) -> httpx.Response:
+        url = path if path.startswith("http") else f"{self.s.fhir_base_url.rstrip('/')}/{path}"
+        r = self.http.get(url, params=params, headers={"Authorization": f"Bearer {self.token()}", "Accept": accept})
+        if r.status_code >= 400:
+            raise FhirError(f"GET {path} -> {r.status_code}")
+        return r
+
+    def _search(self, resource: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        try:
+            bundle = self._get(resource, params).json()
+            while True:
+                out.extend(
+                    e["resource"]
+                    for e in bundle.get("entry", [])
+                    if e.get("resource", {}).get("resourceType") == resource
+                )
+                nxt = next((ln["url"] for ln in bundle.get("link", []) if ln.get("relation") == "next"), None)
+                if not nxt:
+                    break
+                bundle = self._get(nxt).json()
+        except FhirError as e:
+            self.missing.append(f"{resource}: {e}")
+            log.warning("FHIR %s unavailable: %s", resource, e)
+        return out
+
+    def _notes(self, patient_id: str, enc: Encounter) -> list[Document]:
+        docs = []
+        refs = self._search(
+            "DocumentReference",
+            {"patient": patient_id, "encounter": enc.encounter_id, "category": "clinical-note"},
+        )
+        for i, ref in enumerate(refs):
+            when = _dt(ref.get("date")) or _dt((ref.get("context", {}).get("period") or {}).get("start"))
+            if when is None:
+                continue
+            doc_type = _text(ref.get("type")) or "Note"
+            author = ", ".join(a.get("display", "") for a in ref.get("author", []) if a.get("display")) or "Unknown"
+            text = ""
+            for c in ref.get("content", []):
+                att = c.get("attachment", {})
+                if att.get("url"):
+                    try:
+                        r = self._get(att["url"], accept=att.get("contentType") or "text/plain")
+                        text = html_to_text(r.text) if "html" in (att.get("contentType") or "") else r.text
+                        break
+                    except FhirError as e:
+                        self.missing.append(f"Binary {att['url']}: {e}")
+            if text.strip():
+                docs.append(
+                    Document(
+                        doc_id=str(ref.get("id") or f"doc{i}"),
+                        doc_type=doc_type,
+                        author=author,
+                        author_role=role_for(author, doc_type),
+                        datetime=when,
+                        text=text.strip(),
+                    )
+                )
+        return docs
+
+    def gather(self, request: GatherRequest) -> ChartBundle:
+        if not request.patient_id:
+            raise ValueError("FHIR gathering needs a patient id")
+        pid = request.patient_id
+        patient = map_patient(self._get(f"Patient/{pid}").json())
+        if request.encounter_id:
+            enc = map_encounter(self._get(f"Encounter/{request.encounter_id}").json())
+        else:
+            encs = self._search("Encounter", {"patient": pid, "class": "IMP"}) or self._search(
+                "Encounter", {"patient": pid}
+            )
+            if not encs:
+                raise FhirError("No encounter found for this patient")
+            encs.sort(key=lambda e: (e.get("period") or {}).get("start", ""), reverse=True)
+            enc = map_encounter(encs[0])
+        docs = self._notes(pid, enc)
+        reqs = {
+            r.get("id", ""): r
+            for r in self._search("MedicationRequest", {"patient": pid, "encounter": enc.encounter_id})
+        }
+        admins = [
+            m
+            for i, r in enumerate(
+                self._search("MedicationAdministration", {"patient": pid, "context": enc.encounter_id})
+            )
+            if (m := map_med_admin(r, reqs, i))
+        ]
+        obs: list[Observation] = []
+        for cat in ("vital-signs", "laboratory"):
+            for i, r in enumerate(
+                self._search("Observation", {"patient": pid, "category": cat, "date": f"ge{enc.arrival:%Y-%m-%d}"})
+            ):
+                obs.extend(map_observation(r, i))
+        coverage = map_coverage(self._search("Coverage", {"patient": pid}))
+        return ChartBundle(
+            source="fhir",
+            patient=patient,
+            encounter=enc,
+            coverage=coverage,
+            documents=docs,
+            med_admins=admins,
+            observations=obs,
+            nurse_message=request.nurse_message,
+            free_text=request.free_text,
+            as_of=datetime.now(),
+        )

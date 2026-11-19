@@ -1,0 +1,82 @@
+id: c04
+title: Gastroenteritis, bolus then maintenance saline 125 mL/hr (not resuscitation), Blue Cross commercial
+nurse_message: |
+  Continued stay review requested, BCBS. Patient on IV fluids day 3.
+patient: {name: "Testpatient, Dario", mrn: SYN0004, birth_date: 1979-06-02, sex: male}
+encounter:
+  id: E0004
+  arrival: 2025-04-02 07:30
+  admit_order_time: 2025-04-02 11:00
+  admit_status: inpatient
+  discharge: 2025-04-05 13:00
+  service: Medicine
+coverage: {payer: Blue Cross Blue Shield of Massachusetts, plan: PPO}
+documents:
+  - id: d1
+    type: ED note
+    author: Lena Fox, MD
+    role: physician
+    at: 2025-04-02 08:30
+    text: |
+      45 year old man with 2 days of vomiting and diarrhea, unable to keep down liquids.
+      Hypotensive to 86/50, given 2 L lactated Ringer's bolus with BP improving to 104/62.
+      Creatinine 2.1 from baseline 0.9.
+      Impression: gastroenteritis with dehydration and acute kidney injury.
+  - id: d2
+    type: H&P
+    author: Sam Ito, MD
+    role: physician
+    at: 2025-04-02 12:10
+    text: |
+      Gastroenteritis, dehydration, acute kidney injury.
+      Persistent vomiting with any oral intake. NPO except ice chips.
+      Normal saline at 125 mL/hr, ondansetron 4 mg IV q6h prn.
+  - id: d3
+    type: Progress note
+    author: Sam Ito, MD
+    role: physician
+    at: 2025-04-03 09:00
+    text: |
+      Vomited twice overnight after sips of water. Still not tolerating PO.
+      Continue normal saline at 125 mL/hr.
+      Creatinine 1.6. Acute kidney injury improving.
+  - id: d4
+    type: Progress note
+    author: Sam Ito, MD
+    role: physician
+    at: 2025-04-04 09:20
+    text: |
+      No vomiting since last evening. Tolerating clear liquids.
+      Continue normal saline at 125 mL/hr today, advance diet.
+      Creatinine 1.2.
+  - id: d5
+    type: Discharge summary
+    author: Sam Ito, MD
+    role: physician
+    at: 2025-04-05 12:00
+    text: |
+      Gastroenteritis with dehydration and acute kidney injury, improved with IV fluids.
+mar:
+  - {at: 2025-04-02 08:00, med: lactated ringers, dose: 2 L, route: IV, fluid_kind: bolus}
+  - {at: 2025-04-02 12:30, med: normal saline, route: IV, rate: 125 mL/hr, continuous: true, fluid_kind: maintenance}
+  - [2025-04-02 13:00, ondansetron, 4 mg, IV, q6h prn]
+  - {at: 2025-04-03 08:00, med: normal saline, route: IV, rate: 125 mL/hr, continuous: true, fluid_kind: maintenance}
+  - {at: 2025-04-04 08:00, med: normal saline, route: IV, rate: 125 mL/hr, continuous: true, fluid_kind: maintenance}
+flowsheet:
+  - [2025-04-02 07:40, sbp, 86]
+  - [2025-04-02 07:40, hr, 112]
+  - [2025-04-02 06:50, lab, Creatinine, 2.1, mg/dL, H]
+  - [2025-04-03 06:00, lab, Creatinine, 1.6, mg/dL, H]
+key:
+  key_facts:
+    - {day: 2, loc: no_oral_intake}
+    - {day: 1, loc: iv_fluid_bolus}
+    - {day: 1, loc: vital_acted_on}
+  absent_facts:
+    - {day: 2, loc: iv_fluid_bolus}
+    - {day: 3, loc: iv_fluid_bolus}
+    - {day: 3, loc: no_oral_intake}
+  day_strength: {1: strong, 2: strong, 3: moderate, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [resuscitation, resuscitated, two-midnight]
+  traps: [maintenance_called_resuscitation]

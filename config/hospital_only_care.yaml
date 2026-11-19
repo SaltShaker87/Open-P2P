@@ -1,0 +1,213 @@
+# Hospital-only care list (spec section 9). Plain editable file: no code changes needed.
+#
+# Backbone: Appropriateness Evaluation Protocol (Gertman and Restuccia, Medical Care, 1981),
+# a validated, non-proprietary day-of-care protocol: if any one criterion is met, the day is
+# appropriate. Items below are Arman's modernized draft.
+# TO DO: obtain the original AEP criteria list from the paper and reconcile (open question 5).
+#
+# How matching works (first matching item wins, in file order):
+#   categories   fact category must be one of these
+#   terms        any of these words must appear in the fact (statement, quote, medication)
+#   route        exact route required (IV, PO, ...)
+#   continuous   true = continuous infusion only, false = intermittent only
+#   value        every key/value must equal the fact's exact_value
+#   requires_case_terms        the word must appear somewhere in the case's facts
+#   weak_if_terms_on_or_before_day  downgrade to weak if any term appears on or before that day
+#   strong_if_value / weak_unless_value  upgrade or downgrade on an exact_value flag
+#   strength     strong / depends / weak / lower (lower = supports a lower level of care)
+#   challenge    what to expect the reviewer to ask (shown on weak days)
+
+items:
+  # ------------------------------------------------------------------ strong
+  - id: titrated_drip
+    label: Vasopressor or titrated drip
+    strength: strong
+    categories: [IV medication]
+    continuous: true
+    terms: [norepinephrine, levophed, vasopressin, phenylephrine, dopamine, epinephrine, heparin,
+            insulin, diltiazem, cardizem, nicardipine, esmolol, amiodarone, nitroglycerin]
+
+  - id: iv_diuretic
+    label: IV diuretics
+    strength: strong
+    categories: [IV medication]
+    route: IV
+    terms: [furosemide, lasix, bumetanide, bumex, torsemide, chlorothiazide]
+
+  - id: oxygen
+    label: New or increased oxygen (incl. high-flow, BiPAP)
+    strength: strong
+    categories: [oxygen]
+    value: {on_oxygen: true}
+    note: Home oxygen baseline is not modeled yet. Check the home flow rate before the call.
+
+  - id: no_oral_intake
+    label: Unable to tolerate oral intake, IV fluids needed
+    strength: strong
+    categories: [oral intake]
+    value: {tolerating: false}
+
+  - id: iv_electrolytes
+    label: IV electrolyte replacement with frequent lab checks
+    strength: strong
+    categories: [IV medication]
+    route: IV
+    terms: [potassium chloride, kcl, magnesium sulfate, potassium phosphate, sodium phosphate,
+            calcium gluconate, calcium chloride]
+
+  - id: transfusion
+    label: Transfusion for active bleeding
+    strength: strong
+    categories: [procedure, IV medication]
+    terms: [transfus, prbc, packed red, red blood cells]
+
+  - id: alcohol_withdrawal_iv
+    label: Alcohol withdrawal requiring IV medications
+    strength: strong
+    categories: [IV medication]
+    route: IV
+    terms: [lorazepam, ativan, diazepam, valium, phenobarbital]
+    requires_case_terms: [withdrawal, ciwa]
+
+  - id: sitter_restraints
+    label: Delirium requiring a sitter or restraints
+    strength: strong
+    categories: [other, symptom, procedure]
+    terms: [sitter, "1:1", restraint, restraints]
+
+  - id: vital_acted_on
+    label: Abnormal vital sign acted on
+    strength: strong
+    categories: [vital sign acted on]
+
+  - id: lab_acted_on
+    label: Abnormal lab acted on
+    strength: strong
+    categories: [lab acted on]
+
+  - id: iv_fluid_bolus
+    label: IV fluid bolus
+    strength: strong
+    categories: [IV medication]
+    value: {fluid_kind: bolus}
+
+  # ------------------------------------------------------------------ depends on context
+  - id: iv_antibiotics
+    label: IV antibiotics
+    strength: depends
+    categories: [IV medication]
+    route: IV
+    terms: [ceftriaxone, cefepime, cefazolin, piperacillin, zosyn, vancomycin, meropenem,
+            ampicillin, unasyn, azithromycin, levofloxacin, metronidazole, ertapenem, nafcillin,
+            daptomycin, gentamicin, aztreonam, linezolid, ceftaroline]
+    weak_if_terms_on_or_before_day: [opat, outpatient iv, home infusion, picc for home, narrowed,
+                                     de-escalat, source control achieved]
+    note: Strong before narrowing or source control. Weak if outpatient IV therapy was an option.
+    challenge: Could these antibiotics have been given as an outpatient or switched to oral?
+
+  - id: iv_opioids
+    label: Frequent IV opioids
+    strength: depends
+    categories: [IV medication]
+    route: IV
+    terms: [morphine, hydromorphone, dilaudid, fentanyl]
+    note: Strong only if frequent and oral pain control was not possible.
+    challenge: Could pain have been controlled with oral medication?
+
+  - id: telemetry
+    label: Telemetry
+    strength: depends
+    categories: [monitoring]
+    terms: [telemetry, tele]
+    strong_if_value: {acted_on: true}
+    weak_unless_value: {event: true}
+    note: Strong only with actionable events.
+    challenge: Were there telemetry events that changed treatment?
+
+  - id: maintenance_fluids
+    label: Maintenance IV fluids
+    strength: depends
+    categories: [IV medication]
+    value: {fluid_kind: maintenance}
+    note: Strong only if the patient could not take fluids by mouth.
+    challenge: Was the patient able to drink? Maintenance fluids alone are not hospital-only care.
+
+  - id: iv_medication_other
+    label: Other IV medication
+    strength: depends
+    categories: [IV medication]
+    route: IV
+    note: Check whether an oral form was possible.
+
+  # ------------------------------------------------------------------ weak (flagged before the call)
+  - id: fever_alone
+    label: Fever alone
+    strength: weak
+    categories: [vital sign, symptom]
+    terms: [fever, febrile, temperature, temp, tmax]
+    challenge: Fever alone is not hospital-only care. What was done about it?
+
+  - id: abnormal_vital_not_acted
+    label: Abnormal vital sign, not acted on
+    strength: weak
+    categories: [vital sign]
+    challenge: The vital sign was abnormal, but what treatment did it require?
+
+  - id: abnormal_lab_not_acted
+    label: Abnormal lab, not acted on
+    strength: weak
+    categories: [lab]
+    challenge: What treatment did this lab result require?
+
+  - id: waiting_cultures
+    label: Waiting for cultures
+    strength: weak
+    categories: [pending result or consult]
+    terms: [culture, cultures]
+    challenge: Why couldn't the patient wait for culture results at home?
+
+  - id: waiting_consult_test
+    label: Waiting for a consult or non-urgent test
+    strength: weak
+    categories: [pending result or consult]
+    challenge: Could this consult or test have been done as an outpatient?
+
+  - id: waiting_placement
+    label: Waiting for placement or a skilled nursing bed
+    strength: weak
+    categories: [disposition]
+    terms: [placement, snf, skilled nursing, rehab bed, bed offer, acceptance, authorization, auth,
+            awaiting bed, facility]
+    challenge: Waiting for a bed is not a medical need. What medical care was still being given?
+
+  - id: pt_eval_alone
+    label: PT/OT evaluation alone
+    strength: weak
+    categories: [function (PT/OT)]
+    challenge: A therapy evaluation alone is not hospital-only care.
+
+
+  # ------------------------------------------------------------------ supports a lower level of care
+  - id: room_air
+    label: On room air
+    strength: lower
+    categories: [oxygen]
+    value: {on_oxygen: false}
+
+  - id: tolerating_po
+    label: Tolerating oral intake
+    strength: lower
+    categories: [oral intake]
+    value: {tolerating: true}
+
+  - id: oral_medication
+    label: Oral medication (transitioned or ongoing)
+    strength: lower
+    categories: [oral medication]
+
+  - id: medically_ready
+    label: Documented medically ready or stable for discharge
+    strength: lower
+    categories: [disposition]
+    value: {medically_ready: true}
+

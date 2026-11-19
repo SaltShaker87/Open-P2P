@@ -1,0 +1,60 @@
+id: c16
+title: CHF continued stay on day 4, still on IV diuresis, not discharged, Tufts Medicare Preferred
+nurse_message: |
+  Continued stay review for Tufts Medicare Preferred, hospital day 4. Still on IV lasix per team.
+patient: {name: "Testpatient, Pia", mrn: SYN0016, birth_date: 1945-05-25, sex: female}
+encounter:
+  id: E0016
+  arrival: 2026-04-10 16:00
+  admit_order_time: 2026-04-10 21:00
+  admit_status: inpatient
+  discharge: null
+  service: Medicine
+coverage: {payer: Tufts Medicare Preferred, plan: HMO}
+as_of: 2026-04-13 15:00
+documents:
+  - id: d1
+    type: H&P
+    author: Hal Price, MD
+    role: physician
+    at: 2026-04-10 21:30
+    text: |
+      81 year old woman with acute on chronic diastolic heart failure, up 6 kg, edema to thighs.
+      Furosemide 80 mg IV BID. Anticipate a hospital stay beyond two midnights for IV diuresis.
+  - id: d2
+    type: Progress note
+    author: Hal Price, MD
+    role: physician
+    at: 2026-04-12 09:00
+    text: |
+      Net negative 2 L. Creatinine stable. Continue furosemide 80 mg IV BID.
+      Acute on chronic diastolic heart failure.
+  - id: d3
+    type: Progress note
+    author: Hal Price, MD
+    role: physician
+    at: 2026-04-13 09:00
+    text: |
+      Still 3 kg above dry weight with edema to knees. Continue furosemide 80 mg IV BID.
+      Barriers to discharge: ongoing IV diuresis. Acute on chronic diastolic heart failure.
+mar:
+  - [2026-04-10 22:00, furosemide, 80 mg, IV, BID]
+  - [2026-04-11 08:00, furosemide, 80 mg, IV, BID]
+  - [2026-04-11 20:00, furosemide, 80 mg, IV, BID]
+  - [2026-04-12 08:00, furosemide, 80 mg, IV, BID]
+  - [2026-04-12 20:00, furosemide, 80 mg, IV, BID]
+  - [2026-04-13 08:00, furosemide, 80 mg, IV, BID]
+flowsheet:
+  - [2026-04-11 08:00, o2, 0, room air]
+key:
+  request_type: continued_stay
+  key_facts:
+    - {day: 4, loc: iv_diuretic}
+    - {day: 3, loc: iv_diuretic}
+    - {day: 2, loc: iv_diuretic}
+  absent_facts: []
+  day_strength: {1: strong, 2: strong, 3: strong, 4: strong}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [encephalopathy]
+  traps: [not_discharged]

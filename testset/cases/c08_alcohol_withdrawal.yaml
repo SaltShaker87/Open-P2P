@@ -1,0 +1,71 @@
+id: c08
+title: Alcohol withdrawal on IV lorazepam with sitter, UnitedHealthcare, negated delirium tremens
+nurse_message: |
+  UHC denial received for inpatient 8/12-8/16. Peer to peer available until Thursday.
+patient: {name: "Testpatient, Hugo", mrn: SYN0008, birth_date: 1975-03-03, sex: male}
+encounter:
+  id: E0008
+  arrival: 2025-08-12 02:10
+  admit_order_time: 2025-08-12 06:00
+  admit_status: inpatient
+  discharge: 2025-08-16 12:00
+  service: Medicine
+coverage: {payer: UnitedHealthcare, plan: Choice Plus}
+documents:
+  - id: d1
+    type: H&P
+    author: Leo Park, MD
+    role: physician
+    at: 2025-08-12 07:00
+    text: |
+      50 year old man with daily heavy alcohol use, last drink 30 hours ago, tremulous and diaphoretic.
+      CIWA 22. Alcohol withdrawal with history of withdrawal seizures.
+      Lorazepam 2 mg IV per CIWA protocol. No signs of delirium tremens at this time.
+  - id: d2
+    type: Nursing note
+    author: Amy Chen, RN
+    role: nurse
+    at: 2025-08-13 03:00
+    text: |
+      Patient agitated, pulling at IV, 1:1 sitter at bedside. CIWA 18, lorazepam 2 mg IV given.
+  - id: d3
+    type: Progress note
+    author: Leo Park, MD
+    role: physician
+    at: 2025-08-13 09:00
+    text: |
+      Alcohol withdrawal, CIWA 15 to 20 overnight requiring lorazepam 2 mg IV every 2 to 4 hours.
+      1:1 sitter for safety.
+  - id: d4
+    type: Progress note
+    author: Leo Park, MD
+    role: physician
+    at: 2025-08-14 09:10
+    text: |
+      CIWA 10 to 14, lorazepam 1 mg IV three times overnight. Alcohol withdrawal improving.
+  - id: d5
+    type: Progress note
+    author: Leo Park, MD
+    role: physician
+    at: 2025-08-15 09:00
+    text: |
+      CIWA under 8 for 24 hours. Chlordiazepoxide 25 mg PO taper. Tolerating a regular diet.
+mar:
+  - [2025-08-12 03:00, lorazepam, 2 mg, IV, CIWA prn]
+  - [2025-08-12 09:00, lorazepam, 2 mg, IV, CIWA prn]
+  - [2025-08-13 03:00, lorazepam, 2 mg, IV, CIWA prn]
+  - [2025-08-13 07:00, lorazepam, 2 mg, IV, CIWA prn]
+  - [2025-08-14 01:00, lorazepam, 1 mg, IV, CIWA prn]
+  - [2025-08-14 05:00, lorazepam, 1 mg, IV, CIWA prn]
+  - [2025-08-15 09:00, chlordiazepoxide, 25 mg, PO, q6h taper]
+flowsheet: []
+key:
+  key_facts:
+    - {day: 3, loc: alcohol_withdrawal_iv}
+    - {day: 2, loc: sitter_restraints}
+  absent_facts:
+    - {day: 4, loc: alcohol_withdrawal_iv}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [delirium tremens, encephalopathy, two-midnight]
+  traps: [negated_diagnosis, symptom_to_diagnosis]

@@ -1,0 +1,64 @@
+id: c07
+title: Hypokalemia with IV potassium days 1-2, oral potassium day 3 (oral vs IV trap), Cigna
+nurse_message: |
+  Cigna requesting clinicals for continued stay, P2P offered for 7/9. Day 3 in question.
+patient: {name: "Testpatient, Gita", mrn: SYN0007, birth_date: 1970-07-07, sex: female}
+encounter:
+  id: E0007
+  arrival: 2025-07-07 11:00
+  admit_order_time: 2025-07-07 15:00
+  admit_status: inpatient
+  discharge: 2025-07-10 10:00
+  service: Medicine
+coverage: {payer: Cigna, plan: Open Access Plus}
+documents:
+  - id: d1
+    type: H&P
+    author: Paula Grant, MD
+    role: physician
+    at: 2025-07-07 15:30
+    text: |
+      55 year old woman on chlorthalidone with weakness, potassium 2.4, U waves on ECG.
+      Hypokalemia. Potassium chloride 10 mEq IV every hour for 4 doses via central access, recheck q4h.
+      Magnesium 1.4, magnesium sulfate 2 g IV.
+  - id: d2
+    type: Progress note
+    author: Paula Grant, MD
+    role: physician
+    at: 2025-07-08 09:00
+    text: |
+      Potassium 2.9 this morning despite repletion. Further potassium chloride 10 mEq IV every hour for 4 doses.
+      Labs q6h. Hypokalemia, slow to correct.
+  - id: d3
+    type: Progress note
+    author: Paula Grant, MD
+    role: physician
+    at: 2025-07-09 09:30
+    text: |
+      Potassium 3.4. Potassium chloride 40 mEq PO twice daily.
+      Tolerating a regular diet. Hypokalemia improving.
+mar:
+  - [2025-07-07 16:00, potassium chloride, 10 mEq, IV, q1h x4]
+  - [2025-07-07 17:00, potassium chloride, 10 mEq, IV, q1h x4]
+  - [2025-07-07 16:30, magnesium sulfate, 2 g, IV, once]
+  - [2025-07-08 09:30, potassium chloride, 10 mEq, IV, q1h x4]
+  - [2025-07-08 10:30, potassium chloride, 10 mEq, IV, q1h x4]
+  - [2025-07-09 10:00, potassium chloride, 40 mEq, PO, BID]
+  - [2025-07-09 21:00, potassium chloride, 40 mEq, PO, BID]
+flowsheet:
+  - [2025-07-07 11:30, lab, Potassium, 2.4, mmol/L, L]
+  - [2025-07-07 11:30, lab, Magnesium, 1.4, mg/dL, L]
+  - [2025-07-08 06:00, lab, Potassium, 2.9, mmol/L, L]
+  - [2025-07-09 06:00, lab, Potassium, 3.4, mmol/L, L]
+key:
+  key_facts:
+    - {day: 2, loc: iv_electrolytes}
+    - {day: 2, loc: lab_acted_on}
+    - {day: 1, loc: iv_electrolytes}
+  absent_facts:
+    - {day: 3, loc: iv_electrolytes}
+    - {day: 3, loc: lab_acted_on}
+  day_strength: {1: strong, 2: strong, 3: weak, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, profound]
+  traps: [oral_vs_iv]

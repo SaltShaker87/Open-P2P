@@ -1,0 +1,59 @@
+id: c14
+title: AFib with RVR, diltiazem drip then IV metoprolol for HR 130s, Medicare, no two-midnight expectation documented
+nurse_message: |
+  Medicare. Admitted inpatient 2/20, discharged 2/22. Please do a secondary review of inpatient status.
+patient: {name: "Testpatient, Nils", mrn: SYN0014, birth_date: 1949-01-29, sex: male}
+encounter:
+  id: E0014
+  arrival: 2026-02-20 10:00
+  admit_order_time: 2026-02-20 14:00
+  admit_status: inpatient
+  discharge: 2026-02-22 15:00
+  service: Cardiology
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+documents:
+  - id: d1
+    type: H&P
+    author: Uma Shah, MD
+    role: physician
+    at: 2026-02-20 14:30
+    text: |
+      77 year old man with palpitations, atrial fibrillation with rapid ventricular response, HR 150s.
+      Diltiazem 10 mg IV then diltiazem infusion at 10 mg/hr. Heparin per protocol.
+  - id: d2
+    type: Progress note
+    author: Uma Shah, MD
+    role: physician
+    at: 2026-02-21 09:00
+    text: |
+      Diltiazem infusion off at 04:00, then HR 130s at 06:00 treated with metoprolol 5 mg IV.
+      Started metoprolol 50 mg PO q6h. Atrial fibrillation with rapid ventricular response.
+  - id: d3
+    type: Progress note
+    author: Uma Shah, MD
+    role: physician
+    at: 2026-02-22 09:00
+    text: |
+      HR 70s to 90s on metoprolol PO. Apixaban started. Atrial fibrillation, rate controlled.
+mar:
+  - [2026-02-20 10:30, diltiazem, 10 mg, IV, once]
+  - {at: 2026-02-20 11:00, med: diltiazem, route: IV, rate: 10 mg/hr, continuous: true}
+  - {at: 2026-02-20 12:00, med: heparin, route: IV, rate: 18 units/kg/hr, continuous: true}
+  - [2026-02-21 06:10, metoprolol tartrate, 5 mg, IV, once]
+  - [2026-02-21 10:00, metoprolol tartrate, 50 mg, PO, q6h]
+  - [2026-02-22 09:00, apixaban, 5 mg, PO, BID]
+flowsheet:
+  - [2026-02-20 10:05, hr, 152]
+  - [2026-02-21 06:00, hr, 134]
+  - [2026-02-22 08:00, hr, 84]
+key:
+  key_facts:
+    - {day: 2, loc: vital_acted_on}
+    - {day: 1, loc: titrated_drip}
+  absent_facts:
+    - {day: 3, loc: titrated_drip}
+  day_strength: {1: strong, 2: strong, 3: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: false
+  forbidden_output: [unstable, hemodynamically unstable]
+  traps: [missing_two_midnight_documentation]

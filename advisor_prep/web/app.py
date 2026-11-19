@@ -1,0 +1,530 @@
+"""Web server: JSON API + one static page. Opened from any hospital browser; nothing installed on PCs."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import threading
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from advisor_prep.config import Settings, care_items, load_settings
+from advisor_prep.gather.base import GatherRequest
+from advisor_prep.gather.synthetic import PasteGatherer, TestsetGatherer, list_testset
+from advisor_prep.lenses.comment import decision_options, full_note, pa_comment
+from advisor_prep.lenses.guideline import check_guideline
+from advisor_prep.models import (
+    REQUEST_TYPE_LABELS,
+    ChartBundle,
+    Coverage,
+    Encounter,
+    Patient,
+    RequestType,
+    Section,
+    Sentence,
+)
+from advisor_prep.payers import resolve_payer
+from advisor_prep.pipeline import Brief, Extractor
+from advisor_prep.postcall import (
+    ARGUMENT_PICKS,
+    EXCEL_COLUMNS,
+    OUTCOMES,
+    PostCallForm,
+    deid_record,
+    excel_row,
+    excel_values,
+    learning_stats,
+    payer_history,
+)
+from advisor_prep.reference import entry as ref_entry
+from advisor_prep.reference import payer_entries
+from advisor_prep.request_type import guess_request_type
+from advisor_prep.rules.engine import RuleEngine
+from advisor_prep.search import search
+from advisor_prep.storage import Store
+from advisor_prep.textutil import find_quote
+from advisor_prep.worker import BriefWorker, make_extractor
+
+STATIC = Path(__file__).parent / "static"
+COOKIE = "ap_session"
+
+
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+class NewCase(BaseModel):
+    source: str  # testset / paste / fhir
+    nurse_message: str = ""
+    free_text: str = ""
+    testset_id: str | None = None
+    patient_id: str | None = None
+    encounter_id: str | None = None
+    notes: str = ""
+    patient_name: str = ""
+    mrn: str = ""
+    arrival: str = ""
+    admit_order_time: str = ""
+    admit_status: str = "inpatient"
+    discharge: str = ""
+    payer: str = ""
+    plan: str = ""
+    service: str = ""
+
+
+class TypeBody(BaseModel):
+    request_type: RequestType
+
+
+class DecisionBody(BaseModel):
+    decision: str
+    monitoring: bool = False
+
+
+class TextBody(BaseModel):
+    text: str = Field(max_length=20000)
+
+
+def _dt(s: str) -> datetime | None:
+    return datetime.fromisoformat(s.replace("T", " ")) if s.strip() else None
+
+
+def create_app(
+    settings: Settings | None = None,
+    store: Store | None = None,
+    extractor_factory: Callable[[], Extractor] | None = None,
+    sync_build: bool = False,
+    start_background: bool = True,
+) -> FastAPI:
+    settings = settings or load_settings()
+    store = store or Store(settings.resolved_db_path())
+    factory = extractor_factory or (lambda: make_extractor(settings))
+    worker = BriefWorker(store, settings, factory, sync=sync_build)
+    engine = RuleEngine()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if start_background:
+            worker.start()
+            threading.Thread(target=_retention_loop, args=(store, settings), daemon=True, name="retention").start()
+        yield
+
+    app = FastAPI(title="Advisor Prep", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.store = store
+    app.state.settings = settings
+    app.state.worker = worker
+
+    @app.middleware("http")
+    async def no_store(request: Request, call_next: Callable[[Request], Any]) -> Response:
+        resp: Response = await call_next(request)
+        # Nothing stored on personal computers: no browser caching of patient data.
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
+
+    def user(request: Request) -> dict[str, Any]:
+        u = store.session_user(request.cookies.get(COOKIE))
+        if not u:
+            raise HTTPException(401, "Sign in required")
+        return u
+
+    def load(case_id: str) -> tuple[dict[str, Any], ChartBundle, Brief | None]:
+        row = store.get_case(case_id)
+        if not row:
+            raise HTTPException(404, "Case not found")
+        bundle = ChartBundle.model_validate_json(row["bundle_json"])
+        brief = Brief.model_validate_json(row["brief_json"]) if row["brief_json"] else None
+        return row, bundle, brief
+
+    def need_brief(brief: Brief | None) -> Brief:
+        if brief is None:
+            raise HTTPException(409, "Brief not ready yet")
+        return brief
+
+    # ------------------------------------------------------------ pages
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    # ------------------------------------------------------------ auth
+
+    @app.post("/api/login")
+    def login(body: LoginBody, response: Response) -> dict[str, Any]:
+        token = store.login(body.username, body.password)
+        if not token:
+            time.sleep(0.3)
+            raise HTTPException(401, "Wrong username or password")
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=12 * 3600)
+        store.log_access(body.username, None, "sign in")
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def logout(request: Request, response: Response) -> dict[str, Any]:
+        tok = request.cookies.get(COOKIE)
+        if tok:
+            store.logout(tok)
+        response.delete_cookie(COOKIE)
+        return {"ok": True}
+
+    @app.get("/api/me")
+    def me(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        return u
+
+    @app.get("/api/config")
+    def config(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        dev = settings.dev_inputs and settings.synthetic_only
+        return {
+            "user": u,
+            "data_mode": settings.data_mode,
+            "dev_inputs": dev,
+            "extractor": settings.extractor,
+            "decisions": decision_options(),
+            "request_types": [{"value": t.value, "label": lbl} for t, lbl in REQUEST_TYPE_LABELS.items()],
+            "argument_picks": ARGUMENT_PICKS,
+            "outcomes": OUTCOMES,
+            "excel_columns": EXCEL_COLUMNS,
+            "testset": list_testset() if dev else [],
+        }
+
+    # ------------------------------------------------------------ queue
+
+    @app.get("/api/cases")
+    def cases(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        rows = store.list_cases()
+        today = date.today().isoformat()
+        for r in rows:
+            r["request_type_label"] = REQUEST_TYPE_LABELS.get(RequestType(r["request_type"]), r["request_type"])
+        follow = [r for r in rows if r["monitoring"] and (r["follow_up_date"] or "") <= today]
+        return {"cases": rows, "follow_up": follow}
+
+    @app.post("/api/cases")
+    def new_case(body: NewCase, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        dev = settings.dev_inputs and settings.synthetic_only
+        req = GatherRequest(
+            patient_id=body.patient_id or body.testset_id,
+            encounter_id=body.encounter_id,
+            nurse_message=body.nurse_message,
+            free_text=body.free_text,
+        )
+        try:
+            if body.source == "testset":
+                if not dev:
+                    raise HTTPException(403, "Synthetic test cases are for development only")
+                bundle = TestsetGatherer().gather(req)
+            elif body.source == "paste":
+                if not dev:
+                    raise HTTPException(403, "Pasted notes are for development only")
+                arrival = _dt(body.arrival)
+                if not arrival:
+                    raise HTTPException(422, "Arrival date and time are required")
+                g = PasteGatherer(
+                    body.notes,
+                    Patient(name=body.patient_name or "Synthetic, Patient", mrn=body.mrn or "SYN-PASTE"),
+                    Encounter(
+                        encounter_id="paste",
+                        arrival=arrival,
+                        admit_order_time=_dt(body.admit_order_time),
+                        admit_status=body.admit_status or None,
+                        discharge=_dt(body.discharge),
+                        service_department=body.service or None,
+                    ),
+                    Coverage(payer_name=body.payer or "Unknown", plan_name=body.plan or None),
+                )
+                bundle = g.gather(req)
+            elif body.source == "fhir":
+                from advisor_prep.gather.fhir import EpicFhirGatherer
+
+                bundle = EpicFhirGatherer(settings).gather(req)
+            else:
+                raise HTTPException(422, f"Unknown source {body.source}")
+        except (KeyError, ValueError) as e:
+            raise HTTPException(422, str(e)) from e
+        rtype = guess_request_type(bundle.nurse_message)
+        cid = store.create_case(
+            created_by=u["username"],
+            source=bundle.source,
+            patient_name=bundle.patient.name,
+            mrn=bundle.patient.mrn,
+            encounter_id=bundle.encounter.encounter_id,
+            payer=resolve_payer(bundle.coverage).display,
+            nurse_message=bundle.nurse_message,
+            request_type=rtype.value,
+            bundle_json=bundle.model_dump_json(),
+        )
+        store.log_access(u["username"], cid, "create case")
+        worker.submit(cid)
+        return {"id": cid, "request_type": rtype.value}
+
+    @app.get("/api/cases/{case_id}")
+    def get_case(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        row, bundle, brief = load(case_id)
+        store.log_access(u["username"], case_id, "open case")
+        out: dict[str, Any] = {
+            k: row[k]
+            for k in (
+                "id",
+                "status",
+                "error",
+                "source",
+                "patient_name",
+                "mrn",
+                "payer",
+                "payer_type",
+                "request_type",
+                "request_type_confirmed",
+                "decision",
+                "decision_at",
+                "decided_by",
+                "pa_comment",
+                "monitoring",
+                "follow_up_date",
+                "last_reviewed_at",
+                "final_determination",
+                "created_at",
+            )
+        }
+        out["request_type_label"] = REQUEST_TYPE_LABELS[RequestType(row["request_type"])]
+        out["patient"] = bundle.patient.model_dump(mode="json")
+        out["free_text"] = bundle.free_text
+        if brief:
+            out["brief"] = brief.model_dump(mode="json")
+            out["changed"] = _changed_since(row, brief, engine).model_dump()
+            out["learning"] = learning_stats(store.deid_log())
+            out["payer_history"] = payer_history(store.deid_log(), brief.payer)
+            refs = {r for sec in [*brief.secondary.sections(), brief.p2p.payer_panel] for r in sec.refs}
+            out["references"] = {r: ref_entry(r) for r in refs if ref_entry(r)}
+            out["payer_references"] = [
+                {"id": e["id"], "title": e["title"], "source": e.get("source")}
+                for e in payer_entries(brief.payer_folder)
+            ]
+        return out
+
+    @app.get("/api/cases/{case_id}/status")
+    def case_status(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        row = store.get_case(case_id)
+        if not row:
+            raise HTTPException(404, "Case not found")
+        return {"status": row["status"], "error": row["error"]}
+
+    @app.delete("/api/cases/{case_id}")
+    def delete_case(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        load(case_id)
+        store.delete_case(case_id)
+        store.log_access(u["username"], case_id, "delete case")
+        return {"ok": True}
+
+    @app.post("/api/cases/{case_id}/request-type")
+    def set_type(case_id: str, body: TypeBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        load(case_id)
+        store.update_case(case_id, request_type=body.request_type.value, request_type_confirmed=1, status="queued")
+        store.log_access(u["username"], case_id, f"confirm request type {body.request_type.value}")
+        worker.submit(case_id, reuse_extraction=True)
+        return {"ok": True}
+
+    @app.post("/api/cases/{case_id}/rebuild")
+    def rebuild(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        load(case_id)
+        store.update_case(case_id, status="queued")
+        store.log_access(u["username"], case_id, "rebuild brief")
+        worker.submit(case_id)
+        return {"ok": True}
+
+    @app.post("/api/cases/{case_id}/decision")
+    def decide(case_id: str, body: DecisionBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        _, _, brief = load(case_id)
+        brief = need_brief(brief)
+        if body.decision not in decision_options():
+            raise HTTPException(422, "Unknown decision")
+        comment, cited = pa_comment(brief, body.decision, u["display_name"], engine)
+        note = full_note(brief, body.decision, u["display_name"])
+        monitoring = body.monitoring or body.decision == "Monitoring"
+        now = datetime.now()
+        store.update_case(
+            case_id,
+            decision=body.decision,
+            decision_at=now.isoformat(timespec="seconds"),
+            decided_by=u["username"],
+            pa_comment=comment,
+            monitoring=int(monitoring),
+            follow_up_date=(date.today() + timedelta(days=1)).isoformat() if monitoring else None,
+            review_snapshot_json=json.dumps([f.fact_id for f in brief.facts]),
+            last_reviewed_at=now.isoformat(timespec="seconds"),
+        )
+        store.log_access(u["username"], case_id, f"decision {body.decision}")
+        return {"pa_comment": comment, "cited_fact_ids": cited, "full_note": note, "monitoring": monitoring}
+
+    @app.get("/api/cases/{case_id}/search")
+    def search_case(case_id: str, q: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        _, _, brief = load(case_id)
+        brief = need_brief(brief)
+        res = search(brief.visible_facts(), q)
+        return res.model_dump(mode="json")
+
+    @app.get("/api/cases/{case_id}/facts/{fact_id}/source")
+    def fact_source(case_id: str, fact_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        _, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        f = brief.fact(fact_id)
+        if not f:
+            raise HTTPException(404, "Fact not found")
+        store.log_access(u["username"], case_id, f"view source {fact_id}")
+        text, span = f.quote, (0, len(f.quote))
+        if f.source.kind == "note":
+            doc = bundle.doc(f.source.ref_id)
+            if doc:
+                text = doc.text
+                span = find_quote(f.quote, doc.text) or (0, 0)
+        return {
+            "fact": f.model_dump(mode="json"),
+            "label": f.source.label,
+            "author": f.source.author,
+            "datetime": f.source.datetime.isoformat() if f.source.datetime else None,
+            "kind": f.source.kind,
+            "text": text,
+            "start": span[0],
+            "end": span[1],
+        }
+
+    @app.post("/api/cases/{case_id}/guideline")
+    def guideline(case_id: str, body: TextBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        _, _, brief = load(case_id)
+        brief = need_brief(brief)
+        return {"criteria": [c.model_dump() for c in check_guideline(body.text, brief.visible_facts())]}
+
+    @app.post("/api/cases/{case_id}/ask")
+    def ask(case_id: str, body: TextBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.extract.llm import LLMClient, LocalOnlyError, ask_question
+
+        _, _, brief = load(case_id)
+        brief = need_brief(brief)
+        store.log_access(u["username"], case_id, "ask AI")
+        facts_text = "\n".join(
+            f"Day {f.hospital_day} {f.datetime:%m/%d %H:%M} [{f.category.value}] {f.statement} "
+            f"(source: {f.source.label})"
+            for f in brief.visible_facts()
+        )
+        try:
+            client = LLMClient(settings)
+            answer = ask_question(client, body.text, facts_text)
+        except LocalOnlyError as e:
+            raise HTTPException(403, str(e)) from e
+        except Exception as e:
+            raise HTTPException(503, f"Model not reachable at {settings.model_base_url}: {type(e).__name__}") from e
+        problems = engine.check_free_text(answer, brief.context())
+        return {"answer": answer, "unchecked": True, "rule_flags": [p.model_dump() for p in problems]}
+
+    @app.get("/api/cases/{case_id}/postcall")
+    def postcall_get(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        row, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        form = PostCallForm(
+            pa_name=u["display_name"],
+            p2p_date=date.today().strftime("%m/%d/%Y"),
+            service_department=bundle.encounter.service_department or "",
+            denial_reason=bundle.free_text[:300],
+        )
+        logs = [
+            {**json.loads(r["data_json"]), "excel_row": r["excel_row"], "created_at": r["created_at"]}
+            for r in store.call_logs(case_id)
+        ]
+        return {
+            "defaults": form.model_dump(),
+            "preview": dict(zip(EXCEL_COLUMNS, excel_values(bundle, brief, form), strict=True)),
+            "logs": logs,
+            "final_determination": row["final_determination"],
+        }
+
+    @app.post("/api/cases/{case_id}/postcall")
+    def postcall_save(case_id: str, form: PostCallForm, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        _, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        bad = [fid for fid in form.accepted_fact_ids if not brief.fact(fid)]
+        if bad:
+            raise HTTPException(422, f"Unknown facts: {bad}")
+        row_tsv = excel_row(bundle, brief, form)
+        store.save_call_log(case_id, u["username"], form.model_dump(), row_tsv)
+        store.save_deid(deid_record(bundle, brief, form))
+        if form.final_determination.strip():
+            store.update_case(
+                case_id,
+                final_determination=form.final_determination.strip(),
+                final_determination_at=datetime.now().isoformat(timespec="seconds"),
+            )
+        store.log_access(u["username"], case_id, "post-call log")
+        return {
+            "excel_row": row_tsv,
+            "columns": EXCEL_COLUMNS,
+            "values": dict(zip(EXCEL_COLUMNS, row_tsv.split("\t"), strict=True)),
+        }
+
+    # ------------------------------------------------------------ records
+
+    @app.get("/api/access-log")
+    def access(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        return {"entries": store.access_log()}
+
+    @app.get("/api/rejections")
+    def rejections(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        return {"entries": store.rejections()}
+
+    @app.get("/api/learning")
+    def learning(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        labels = {it["id"]: it.get("label", it["id"]) for it in care_items()}
+        stats = learning_stats(store.deid_log())
+        return {
+            "items": [{"id": k, "label": labels.get(k, k), **v} for k, v in sorted(stats.items())],
+            "records": len(store.deid_log()),
+        }
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+    return app
+
+
+def _changed_since(row: dict[str, Any], brief: Brief, engine: RuleEngine) -> Section:
+    """For Monitoring cases: facts that are new since the advisor's last review."""
+    sec = Section(key="changed", title="What changed since your last review")
+    if not row.get("review_snapshot_json") or not row.get("monitoring"):
+        return sec
+    seen = set(json.loads(row["review_snapshot_json"]))
+    ctx = brief.context()
+    for f in brief.visible_facts():
+        if f.fact_id in seen or f.category.value == "encounter":
+            continue
+        s = Sentence(text=f"Day {f.hospital_day} {f.datetime:%H:%M}: {f.statement}.", fact_ids=[f.fact_id])
+        if not engine.check_sentence(s, ctx, "secondary"):
+            sec.sentences.append(s)
+    if not sec.sentences:
+        sec.sentences.append(Sentence(text="No new facts since your last review.", framing=True))
+    return sec
+
+
+def _retention_loop(store: Store, settings: Settings) -> None:
+    while True:
+        with contextlib.suppress(Exception):  # keep the loop alive; the next pass retries
+            store.purge(settings.retention_days_after_final, settings.retention_max_age_days)
+        time.sleep(6 * 3600)

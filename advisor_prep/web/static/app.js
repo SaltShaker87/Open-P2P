@@ -1,0 +1,819 @@
+/* Advisor Prep front end. Plain JavaScript, no build step, nothing stored in the browser. */
+"use strict";
+
+const app = document.getElementById("app");
+const state = { config: null, cache: new Map() };
+
+// ------------------------------------------------------------------ utilities
+
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+}
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  if (opts.body !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(path, init);
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (res.status === 401 && path !== "/api/login") {
+    state.config = null;
+    location.hash = "#/login";
+    throw new ApiError(401, "Sign in required");
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, (data && data.detail) || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 2200);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  toast("Copied");
+}
+
+function fmtDay(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function fmtTime(iso) {
+  return iso ? iso.replace("T", " ").slice(0, 16) : "";
+}
+
+function factLink(text, ids) {
+  if (!ids || !ids.length) return esc(text);
+  return `<span class="factlink" role="button" tabindex="0" data-facts="${esc(ids.join(","))}">${esc(text)}</span>`;
+}
+
+function sentenceList(sentences, emptyText = "None documented.") {
+  if (!sentences || !sentences.length) return `<p class="none">${esc(emptyText)}</p>`;
+  return `<ul class="section-list">${sentences.map((s) => `<li>${factLink(s.text, s.fact_ids)}</li>`).join("")}</ul>`;
+}
+
+function refsHtml(refs, references) {
+  return (refs || [])
+    .filter((r) => references && references[r])
+    .map((r) => {
+      const e = references[r];
+      return `<details class="ref"><summary>Reference: ${esc(e.title)}</summary>
+        <div class="ref-body">${esc(e.body)}</div>
+        <div class="small muted">${esc(e.status || "")} · ${esc(e.source || "")}</div></details>`;
+    })
+    .join("");
+}
+
+function sectionCard(section, opts = {}) {
+  const cls = opts.cls ? ` ${opts.cls}` : "";
+  const id = opts.id ? ` id="${esc(opts.id)}"` : "";
+  return `<section class="card${cls}"${id} data-section="${esc(section.key)}">
+    <h3>${esc(opts.title || section.title)}</h3>
+    ${sentenceList(section.sentences, opts.empty)}
+    ${refsHtml(section.refs, opts.references)}
+  </section>`;
+}
+
+function statusPill(status) {
+  const label = { ready: "Brief ready", building: "Building", queued: "Queued", error: "Error" }[status] || status;
+  return `<span class="pill ${esc(status)}">${esc(label)}</span>`;
+}
+
+function chip(rating) {
+  return `<span class="chip ${esc(rating)}">${esc(rating)}</span>`;
+}
+
+// ------------------------------------------------------------------ day grid
+
+function statsText(learning, link) {
+  const s = learning && learning[link];
+  if (!s || !s.presented) return "";
+  return `<span class="stats">accepted ${s.accepted}/${s.presented}</span>`;
+}
+
+function itemsHtml(items, lineClass, learning) {
+  return items
+    .map(
+      (it) => `<div class="item">
+        <div class="item-label">${esc(it.label)}${statsText(learning, it.loc_link)}</div>
+        <ul class="lines">${it.lines.map((l) => `<li class="${lineClass}">${factLink(l.text, l.fact_ids)}</li>`).join("")}</ul>
+      </div>`,
+    )
+    .join("");
+}
+
+function gridHtml(grid, opts = {}) {
+  const rows = grid.rows
+    .map((r) => {
+      const care = r.inpatient.length
+        ? itemsHtml(r.inpatient, "", opts.learning)
+        : `<p class="none">No hospital-only care documented.</p>`;
+      const weak = itemsHtml(r.weak, "weak-line", opts.learning);
+      const lower = itemsHtml(r.lower, "lower-line", opts.learning);
+      const other = weak + lower || `<span class="muted small">—</span>`;
+      const challenge = r.challenge ? `<div class="challenge">${esc(r.challenge)}</div>` : "";
+      return `<tr class="r-${esc(r.rating)}" data-day="${r.day}">
+        <td class="day"><div class="day-n">Day ${r.day}</div><div class="day-d">${fmtDay(r.date)} · ${r.midnights} MN</div>
+          <div class="markers">${r.markers.map(esc).join("<br>")}</div></td>
+        <td>${chip(r.rating)}</td>
+        <td>${care}${challenge}</td>
+        ${opts.compact ? "" : `<td>${other}</td>`}
+      </tr>`;
+    })
+    .join("");
+  return `<table class="grid" data-testid="day-grid">
+    <thead><tr><th>Day</th><th>Rating</th><th>Hospital-only care</th>${opts.compact ? "" : "<th>Weak reasons / lower level of care</th>"}</tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+
+// ------------------------------------------------------------------ source dialog
+
+const dialog = document.getElementById("source-dialog");
+document.getElementById("source-close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("click", (e) => {
+  if (e.target === dialog) dialog.close();
+});
+
+async function openSource(caseId, ids, index = 0) {
+  const body = document.getElementById("source-body");
+  const tabs =
+    ids.length > 1
+      ? `<div class="src-tabs">${ids
+          .map((id, i) => `<button type="button" class="btn small${i === index ? " primary" : ""}" data-src-tab="${i}">Source ${i + 1}</button>`)
+          .join("")}</div>`
+      : "";
+  body.innerHTML = `${tabs}<p class="muted">Loading…</p>`;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const s = await api(`/api/cases/${caseId}/facts/${ids[index]}/source`);
+    const before = esc(s.text.slice(0, s.start));
+    const quote = esc(s.text.slice(s.start, s.end));
+    const after = esc(s.text.slice(s.end));
+    document.getElementById("source-title").textContent = s.label;
+    const f = s.fact;
+    body.innerHTML = `${tabs}
+      <div class="src-meta">Day ${f.hospital_day} · ${esc(fmtTime(f.datetime))} · ${esc(f.category)}
+        ${f.loc_label ? ` · ${esc(f.loc_label)} (${esc(f.strength)})` : ""}${s.author ? ` · ${esc(s.author)}` : ""}</div>
+      <p style="margin-bottom:10px"><strong>${esc(f.statement)}</strong></p>
+      <div class="src-text" data-testid="source-text">${before}<mark id="src-mark">${quote}</mark>${after}</div>`;
+    const mark = document.getElementById("src-mark");
+    if (mark) mark.scrollIntoView({ block: "center" });
+  } catch (e) {
+    body.innerHTML = `${tabs}<p class="err">${esc(e.message)}</p>`;
+  }
+  body.querySelectorAll("[data-src-tab]").forEach((b) =>
+    b.addEventListener("click", () => openSource(caseId, ids, Number(b.dataset.srcTab))),
+  );
+}
+
+function wireFactLinks(root, caseId) {
+  const handler = (e) => {
+    const el = e.target.closest(".factlink");
+    if (!el) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    openSource(caseId, el.dataset.facts.split(","));
+  };
+  root.addEventListener("click", handler);
+  root.addEventListener("keydown", handler);
+}
+
+// ------------------------------------------------------------------ screens: sign in
+
+function renderLogin() {
+  document.getElementById("topbar").hidden = true;
+  app.innerHTML = `<div class="login">
+    <h1>Advisor Prep</h1>
+    <p class="muted" style="margin-bottom:16px">Physician advisor secondary review and peer-to-peer preparation</p>
+    <form class="card" id="login-form">
+      <div class="field"><label for="u">Username</label><input type="text" id="u" autocomplete="username" required></div>
+      <div class="field"><label for="p">Password</label><input type="password" id="p" autocomplete="current-password" required></div>
+      <button class="btn primary" type="submit">Sign in</button>
+      <p class="err" id="login-err" hidden></p>
+    </form></div>`;
+  document.getElementById("u").focus();
+  document.getElementById("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = document.getElementById("login-err");
+    err.hidden = true;
+    try {
+      await api("/api/login", {
+        method: "POST",
+        body: { username: document.getElementById("u").value, password: document.getElementById("p").value },
+      });
+      state.config = null;
+      location.hash = "#/queue";
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    }
+  });
+}
+
+async function ensureConfig() {
+  if (!state.config) state.config = await api("/api/config");
+  const c = state.config;
+  document.getElementById("topbar").hidden = false;
+  document.getElementById("who").textContent = c.user.display_name;
+  document.getElementById("mode-banner").textContent = c.data_mode === "real" ? "" : "Synthetic data only";
+  return c;
+}
+
+function setNav(name) {
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
+}
+
+// ------------------------------------------------------------------ screens: queue
+
+function caseRow(r) {
+  const ready = r.status === "ready";
+  const actions = ready
+    ? `<a class="btn small" href="#/case/${r.id}">Review</a>
+       <a class="btn small" href="#/case/${r.id}/call">P2P call</a>
+       <a class="btn small" href="#/case/${r.id}/log">Log</a>`
+    : `<a class="btn small" href="#/case/${r.id}">Open</a>`;
+  return `<tr data-case="${esc(r.id)}">
+    <td><strong>${esc(r.patient_name)}</strong><div class="small muted">${esc(r.mrn)}</div></td>
+    <td>${esc(r.request_type_label)}${r.request_type_confirmed ? "" : ` <span class="small muted">(guess)</span>`}</td>
+    <td>${esc(r.payer || "")}</td>
+    <td>${r.hospital_day ?? ""}</td>
+    <td>${statusPill(r.status)}</td>
+    <td>${esc(r.decision || "")}${r.monitoring ? ` <span class="pill">Monitoring</span>` : ""}</td>
+    <td class="actions">${actions}</td></tr>`;
+}
+
+async function renderQueue() {
+  await ensureConfig();
+  setNav("queue");
+  const data = await api("/api/cases");
+  const head = `<thead><tr><th>Patient</th><th>Request</th><th>Payer</th><th>Day</th><th>Status</th><th>Decision</th><th></th></tr></thead>`;
+  const follow = data.follow_up.length
+    ? `<section class="card" data-testid="follow-up"><h2>Follow-up</h2><p class="small muted" style="margin-bottom:8px">Cases you marked Monitoring.</p>
+        <table class="table">${head}<tbody>${data.follow_up.map(caseRow).join("")}</tbody></table></section>`
+    : "";
+  const list = data.cases.length
+    ? `<table class="table" data-testid="queue-table">${head}<tbody>${data.cases.map(caseRow).join("")}</tbody></table>`
+    : `<div class="empty">No cases yet. <a href="#/new">Add a case</a>.</div>`;
+  app.innerHTML = `<div class="pagehead"><h1>Queue</h1><span class="sub">${data.cases.length} case(s)</span>
+      <div class="actions"><a class="btn primary" href="#/new">New case</a></div></div>
+    <div class="stack">${follow}<section class="card">${list}</section></div>`;
+  if (data.cases.some((c) => c.status === "queued" || c.status === "building")) {
+    schedulePoll(renderQueue, "#/queue");
+  }
+}
+
+let pollTimer = null;
+function schedulePoll(fn, hash) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => {
+    if (location.hash === hash) fn();
+  }, 1200);
+}
+
+// ------------------------------------------------------------------ screens: new case
+
+async function renderNew() {
+  const c = await ensureConfig();
+  setNav("new");
+  const tabs = [["fhir", "From Epic (FHIR)"]];
+  if (c.dev_inputs) tabs.push(["testset", "Synthetic test case"], ["paste", "Paste fake notes (development)"]);
+  const active = c.dev_inputs ? "testset" : "fhir";
+  const common = `
+    <div class="field"><label for="nurse">UR nurse's message (verbatim)</label><textarea id="nurse" placeholder="Paste the request from the workqueue"></textarea></div>
+    <div class="field"><label for="free">Denial reason, payer's quoted guideline, notes (optional)</label><textarea id="free"></textarea></div>`;
+  app.innerHTML = `<div class="pagehead"><h1>New case</h1>
+      <span class="sub">The app gathers the chart and builds the brief in the background.</span></div>
+    <section class="card">
+      <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === active ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      <form id="new-form">
+        <div data-pane="fhir" ${active === "fhir" ? "" : "hidden"}>
+          <div class="form-grid">
+            <div class="field"><label for="pid">Patient (FHIR id or MRN)</label><input type="text" id="pid"></div>
+            <div class="field"><label for="eid">Encounter id (optional)</label><input type="text" id="eid"></div>
+          </div>
+          <p class="small muted" style="margin-bottom:12px">Before IT approval this reads only Epic's test environment (fhir.epic.com) with fake patients.</p>
+        </div>
+        <div data-pane="testset" ${active === "testset" ? "" : "hidden"}>
+          <div class="field"><label for="tid">Synthetic case</label><select id="tid">${c.testset.map((t) => `<option value="${esc(t.id)}">${esc(t.id)} — ${esc(t.title)}</option>`).join("")}</select></div>
+          <p class="small muted" style="margin-bottom:12px">Leave the message blank to use the case's own UR request.</p>
+        </div>
+        <div data-pane="paste" hidden>
+          <div class="form-grid">
+            <div class="field"><label for="pname">Fake patient name</label><input type="text" id="pname" placeholder="Test, Patient"></div>
+            <div class="field"><label for="pmrn">Fake MRN</label><input type="text" id="pmrn" placeholder="SYN-0000"></div>
+            <div class="field"><label for="payer">Payer</label><input type="text" id="payer" placeholder="Harvard Pilgrim"></div>
+            <div class="field"><label for="arr">Arrival</label><input type="datetime-local" id="arr"></div>
+            <div class="field"><label for="ord">Admission order</label><input type="datetime-local" id="ord"></div>
+            <div class="field"><label for="dc">Discharge (if discharged)</label><input type="datetime-local" id="dc"></div>
+          </div>
+          <div class="field"><label for="notes">Fake notes</label>
+            <textarea id="notes" style="min-height:180px" placeholder="=== Progress note | Ana Lee, MD | 2025-01-07 09:00 ===&#10;note text…"></textarea></div>
+        </div>
+        ${common}
+        <button class="btn primary" type="submit">Create case and build brief</button>
+        <p class="err" id="new-err" hidden></p>
+      </form>
+    </section>`;
+  let mode = active;
+  app.querySelectorAll("[data-tab]").forEach((b) =>
+    b.addEventListener("click", () => {
+      mode = b.dataset.tab;
+      app.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("on", x === b));
+      app.querySelectorAll("[data-pane]").forEach((p) => {
+        p.hidden = p.dataset.pane !== mode;
+      });
+    }),
+  );
+  document.getElementById("new-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = (id) => document.getElementById(id).value;
+    const body = { source: mode, nurse_message: v("nurse"), free_text: v("free") };
+    if (mode === "fhir") Object.assign(body, { patient_id: v("pid"), encounter_id: v("eid") || null });
+    if (mode === "testset") body.testset_id = v("tid");
+    if (mode === "paste") {
+      Object.assign(body, {
+        notes: v("notes"), patient_name: v("pname"), mrn: v("pmrn"), payer: v("payer"),
+        arrival: v("arr"), admit_order_time: v("ord"), discharge: v("dc"),
+      });
+    }
+    const err = document.getElementById("new-err");
+    err.hidden = true;
+    try {
+      const res = await api("/api/cases", { method: "POST", body });
+      location.hash = `#/case/${res.id}`;
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    }
+  });
+}
+
+// ------------------------------------------------------------------ case loading
+
+async function loadCase(id) {
+  const c = await api(`/api/cases/${id}`);
+  state.cache.set(id, c);
+  return c;
+}
+
+function notReady(c, hash) {
+  if (c.status === "ready") return false;
+  const msg =
+    c.status === "error"
+      ? `<p class="err">The brief could not be built: ${esc(c.error)}</p>
+         <button class="btn" type="button" id="retry">Try again</button>`
+      : `<p>Gathering facts, checking rules and building the brief…</p>`;
+  app.innerHTML = `<div class="pagehead"><h1>${esc(c.patient_name)}</h1><span class="sub">${esc(c.mrn)}</span>
+      ${statusPill(c.status)}</div><section class="card">${msg}</section>`;
+  const retry = document.getElementById("retry");
+  if (retry) {
+    retry.addEventListener("click", async () => {
+      await api(`/api/cases/${c.id}/rebuild`, { method: "POST" });
+      route();
+    });
+  } else {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      if (location.hash !== hash) return;
+      const s = await api(`/api/cases/${c.id}/status`);
+      if (s.status !== c.status || s.status === "ready") route();
+      else notReady({ ...c, ...s }, hash);
+    }, 1000);
+  }
+  return true;
+}
+
+function caseNav(c, here) {
+  const links = [
+    ["review", `#/case/${c.id}`, "Secondary review"],
+    ["call", `#/case/${c.id}/call`, "P2P call screen"],
+    ["log", `#/case/${c.id}/log`, "Post-call log"],
+  ];
+  return links
+    .map(([k, href, label]) => `<a class="btn${k === here ? " primary" : ""}" href="${href}">${esc(label)}</a>`)
+    .join("");
+}
+
+// ------------------------------------------------------------------ screens: secondary review
+
+async function renderReview(id) {
+  const cfg = await ensureConfig();
+  setNav("");
+  const c = await loadCase(id);
+  if (notReady(c, location.hash)) return;
+  const b = c.brief;
+  const s = b.secondary;
+  const h = s.header;
+  const typeButtons = cfg.request_types
+    .map((t) => `<button type="button" data-type="${esc(t.value)}" class="${t.value === c.request_type ? "on" : ""}">${esc(t.label)}</button>`)
+    .join("");
+  const changed = c.changed && c.changed.sentences.length ? sectionCard(c.changed, { cls: "changed", id: "changed" }) : "";
+  app.innerHTML = `
+    <div class="pagehead"><h1>${esc(c.patient_name)}</h1><span class="sub">${esc(c.mrn)} · ${esc(b.payer)}</span>
+      <div class="actions">${caseNav(c, "review")}</div></div>
+    ${changed}
+    <div class="casehead">
+      <section class="card"><h3>UR nurse's message</h3>
+        <div class="nurse-msg" data-testid="nurse-message">${esc(h.nurse_message || "(no message)")}</div>
+        <div style="margin-top:10px"><span class="small"><strong>Request type:</strong></span>
+          <span class="confirm-note${c.request_type_confirmed ? " ok" : ""}" id="type-note">${c.request_type_confirmed ? "confirmed" : "guessed from the message — click to confirm"}</span>
+          <div class="type-picker" data-testid="type-picker">${typeButtons}</div></div>
+      </section>
+      <section class="card"><h3>Stay</h3><dl class="facts-dl">
+        <dt>Payer</dt><dd>${esc(b.payer)} <span class="muted small">(${esc(b.payer_type.replace("_", " "))})</span></dd>
+        <dt>Hospital day</dt><dd data-testid="hospital-day">${h.hospital_day}</dd>
+        <dt>Midnights passed</dt><dd>${h.midnights}</dd>
+        <dt>Status</dt><dd>${esc(h.status || "—")}${h.admit_order_time ? ` · order ${esc(h.admit_order_time)}` : ""}</dd>
+        <dt>Arrival</dt><dd>${esc(h.arrival)}</dd>
+        <dt>Discharge</dt><dd>${esc(h.discharge || "not discharged")}</dd>
+      </dl></section>
+    </div>
+    <div class="stack" style="margin-top:14px">
+      ${sectionCard(s.lead, { references: c.references, id: "lead" })}
+      <section class="card"><h2 style="margin-bottom:8px">Day grid</h2>${gridHtml(b.grid, { learning: c.learning })}</section>
+      <div class="cols">
+        ${sectionCard(s.supporting_inpatient)}
+        ${sectionCard(s.supporting_lower)}
+      </div>
+      <div class="cols3">
+        ${sectionCard(s.current_status)}
+        ${sectionCard(s.diagnoses)}
+        ${sectionCard(s.discharge)}
+      </div>
+      <div class="cols3">
+        ${sectionCard(s.documentation_gaps)}
+        ${sectionCard(s.questions_for_attending)}
+        ${sectionCard(s.physician_queries, { cls: "queries" })}
+      </div>
+      <section class="card" id="decision-panel"><h2 style="margin-bottom:4px">Decision</h2>
+        <p class="small muted" style="margin-bottom:10px">Mirrors the Epic secondary review form. You pick; the app never picks.</p>
+        <div class="decisions">${cfg.decisions.map((d) => `<button type="button" data-decision="${esc(d)}" class="${d === c.decision ? "on" : ""}">${esc(d)}</button>`).join("")}</div>
+        <div class="checks" style="margin-top:10px"><label><input type="checkbox" id="monitoring" ${c.monitoring ? "checked" : ""}> Mark Monitoring (returns to Follow-up tomorrow morning)</label></div>
+        <div id="decision-out">${c.pa_comment ? commentHtml(c.pa_comment, null) : ""}</div>
+      </section>
+      <div class="row small muted"><span>Brief built ${esc(fmtTime(b.built_at))} by ${esc(b.extractor)} in ${b.build_seconds}s · ${b.facts.length} checked facts · ${b.rejections.length} rule rejections logged</span>
+        <span class="spacer"></span>
+        <button class="btn small" type="button" id="rebuild">Re-gather and rebuild</button>
+        <button class="btn small danger" type="button" id="delete">Delete case</button></div>
+    </div>`;
+  wireFactLinks(app, id);
+  app.querySelectorAll("[data-type]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      await api(`/api/cases/${id}/request-type`, { method: "POST", body: { request_type: btn.dataset.type } });
+      toast("Request type confirmed");
+      route();
+    }),
+  );
+  app.querySelectorAll("[data-decision]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const res = await api(`/api/cases/${id}/decision`, {
+        method: "POST",
+        body: { decision: btn.dataset.decision, monitoring: document.getElementById("monitoring").checked },
+      });
+      app.querySelectorAll("[data-decision]").forEach((x) => x.classList.toggle("on", x === btn));
+      document.getElementById("decision-out").innerHTML = commentHtml(res.pa_comment, res.full_note);
+      wireComment(res);
+    }),
+  );
+  if (c.pa_comment) wireComment({ pa_comment: c.pa_comment, full_note: null });
+  document.getElementById("rebuild").addEventListener("click", async () => {
+    await api(`/api/cases/${id}/rebuild`, { method: "POST" });
+    route();
+  });
+  document.getElementById("delete").addEventListener("click", async () => {
+    if (!window.confirm("Delete this case and its brief now? This cannot be undone.")) return;
+    await api(`/api/cases/${id}`, { method: "DELETE" });
+    toast("Case deleted");
+    location.hash = "#/queue";
+  });
+}
+
+function commentHtml(comment, note) {
+  return `<div class="comment-box"><output id="pa-comment" data-testid="pa-comment">${esc(comment)}</output>
+      <button class="btn primary" type="button" id="copy-comment">Copy</button></div>
+    <div class="charcount">${comment.length} characters · sized for Epic's one-line comment box</div>
+    ${note ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Full secondary review note</summary>
+      <pre class="note" id="full-note">${esc(note)}</pre><button class="btn small" type="button" id="copy-note">Copy note</button></details>` : ""}`;
+}
+
+function wireComment(res) {
+  const c = document.getElementById("copy-comment");
+  if (c) c.addEventListener("click", () => copyText(res.pa_comment));
+  const n = document.getElementById("copy-note");
+  if (n) n.addEventListener("click", () => copyText(res.full_note));
+}
+
+// ------------------------------------------------------------------ screens: peer-to-peer call
+
+function hitHtml(f) {
+  const rating = { strong: "strong", depends: "moderate", weak: "weak" }[f.strength] || "discharge";
+  return `<div class="hit" data-testid="search-hit">
+    <div class="hit-head">${f.loc_label ? chip(rating) : ""}Day ${f.hospital_day} · ${esc(fmtTime(f.datetime))} · ${esc(f.source.label)}</div>
+    <div class="hit-stmt">${factLink(f.statement, [f.fact_id])}</div>
+    <div class="quote">${esc(f.quote)}</div></div>`;
+}
+
+async function renderCall(id) {
+  await ensureConfig();
+  setNav("");
+  const c = await loadCase(id);
+  if (notReady(c, location.hash)) return;
+  const b = c.brief;
+  const p = b.p2p;
+  const facts = new Map(b.facts.map((f) => [f.fact_id, f]));
+  const dbd = p.day_before_discharge;
+  const func = p.function_fact_ids.map((fid) => facts.get(fid)).filter(Boolean);
+  const payerRefs = (c.payer_references || []).map((r) => `<li>${esc(r.title)}</li>`).join("");
+  app.innerHTML = `
+    <div class="pagehead"><h1>Peer-to-peer: ${esc(c.patient_name)}</h1><span class="sub">${esc(b.payer)}</span>
+      <div class="actions">${caseNav(c, "call")}</div></div>
+    <section class="opening" data-testid="opening">${p.opening.sentences.map((s) => `<p>${factLink(s.text, s.fact_ids)}</p>`).join("") || "<p class='none'>No opening statement could be built from checked facts.</p>"}</section>
+    <div class="call-layout">
+      <div class="stack">
+        <section class="card"><h2 style="margin-bottom:8px">Day grid</h2>${gridHtml(b.grid, { compact: true, learning: c.learning })}</section>
+        <section class="card" data-testid="dbd-panel"><h3>${esc(dbd.before_label || "Day before discharge")} vs ${esc(dbd.after_label || "discharge day")}</h3>
+          <div class="compare">
+            <div><h4>Day ${dbd.before_day ?? "—"}</h4>${sentenceList(dbd.before)}</div>
+            <div><h4>Day ${dbd.after_day ?? "—"}</h4>${sentenceList(dbd.after)}</div>
+          </div>
+          <h4 style="margin-top:10px">What changed</h4>${sentenceList(dbd.changes.sentences)}
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card"><label for="q">Search the checked facts (no AI) — press / to focus</label>
+          <input type="search" id="q" class="searchbox" placeholder="day 3, oxygen, PT, discharge…" autocomplete="off" data-testid="search">
+          <div class="search-meta" id="search-meta"></div>
+          <div class="results" id="results" data-testid="results"></div></section>
+        <section class="card" data-testid="payer-panel"><h3>Payer: ${esc(b.payer)}</h3>
+          ${sentenceList(p.payer_panel.sentences)}${refsHtml(p.payer_panel.refs, c.references)}
+          ${payerRefs ? `<p class="small muted" style="margin-top:8px">Posted guidelines on file:</p><ul class="section-list small">${payerRefs}</ul>` : ""}
+          <details style="margin-top:10px"><summary class="small" style="cursor:pointer">Reviewer quoted a guideline? Paste it to check the grid</summary>
+            <textarea id="guideline" style="margin-top:8px" placeholder="Paste the guideline wording exactly as quoted"></textarea>
+            <button class="btn small" type="button" id="check-guideline" style="margin-top:6px">Check grid against it</button>
+            <div id="guideline-out" style="margin-top:8px"></div></details>
+        </section>
+        <section class="card" data-testid="function-panel"><h3>Function (PT/OT, verbatim)</h3>
+          ${func.length ? func.map((f) => `<div class="func-item"><div class="quote">${factLink(f.quote, [f.fact_id])}</div>
+            <div class="small muted">Day ${f.hospital_day} · ${esc(fmtTime(f.datetime))} · ${esc(f.source.author || f.source.label)}</div></div>`).join("") : `<p class="none">No PT/OT documentation.</p>`}
+        </section>
+        <section class="card"><h3>Ask AI (backup, slower, unchecked)</h3>
+          <div class="row"><input type="text" id="ask-q" placeholder="Only if search can't answer it" style="flex:1"><button class="btn" type="button" id="ask-btn">Ask</button></div>
+          <div id="ask-out"></div></section>
+      </div>
+    </div>`;
+  wireFactLinks(app, id);
+  const q = document.getElementById("q");
+  let timer = null;
+  let seq = 0;
+  const run = async () => {
+    const term = q.value.trim();
+    const mine = ++seq;
+    if (!term) {
+      document.getElementById("results").innerHTML = "";
+      document.getElementById("search-meta").textContent = "";
+      return;
+    }
+    const t0 = performance.now();
+    const res = await api(`/api/cases/${id}/search?q=${encodeURIComponent(term)}`);
+    if (mine !== seq) return;
+    const ms = Math.round(performance.now() - t0);
+    document.getElementById("search-meta").textContent = `${res.hits.length} result(s) · ${ms} ms`;
+    document.getElementById("results").innerHTML = res.hits.length
+      ? res.hits.map((hit) => hitHtml(hit.fact)).join("")
+      : `<p class="none">No checked fact matches “${esc(term)}”.</p>`;
+  };
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 80);
+  });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      clearTimeout(timer);
+      run();
+    }
+  });
+  document.getElementById("check-guideline").addEventListener("click", async () => {
+    const res = await api(`/api/cases/${id}/guideline`, { method: "POST", body: { text: document.getElementById("guideline").value } });
+    document.getElementById("guideline-out").innerHTML = res.criteria
+      .map((cr) => `<div class="crit"><div>${esc(cr.criterion)}</div>
+        ${cr.days.length ? `<div class="days">${factLink(`Grid days: ${cr.days.join(", ")}`, cr.fact_ids)}</div>` : `<div class="nomatch">No grid fact addresses this.</div>`}</div>`)
+      .join("") || `<p class="none">Nothing to check.</p>`;
+  });
+  document.getElementById("ask-btn").addEventListener("click", async () => {
+    const out = document.getElementById("ask-out");
+    out.innerHTML = `<p class="muted small" style="margin-top:8px">Asking the local model…</p>`;
+    try {
+      const res = await api(`/api/cases/${id}/ask`, { method: "POST", body: { text: document.getElementById("ask-q").value } });
+      const flags = res.rule_flags.length ? `<p class="small err">Rule flags: ${res.rule_flags.map((f) => esc(f.message)).join("; ")}</p>` : "";
+      out.innerHTML = `<div class="ai-answer"><div class="tag">Unchecked AI answer — verify with search</div><p>${esc(res.answer)}</p>${flags}</div>`;
+    } catch (ex) {
+      out.innerHTML = `<p class="err">${esc(ex.message)}</p>`;
+    }
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  const q = document.getElementById("q");
+  if (e.key === "/" && q && document.activeElement !== q && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+    e.preventDefault();
+    q.focus();
+  }
+});
+
+// ------------------------------------------------------------------ screens: post-call log
+
+async function renderLog(id) {
+  const cfg = await ensureConfig();
+  setNav("");
+  const c = await loadCase(id);
+  if (notReady(c, location.hash)) return;
+  const b = c.brief;
+  const pc = await api(`/api/cases/${id}/postcall`);
+  const d = pc.defaults;
+  const accepted = new Set();
+  const acceptRows = b.grid.rows
+    .flatMap((r) => r.inpatient.flatMap((it) => it.lines.map((l) => ({ day: r.day, label: it.label, line: l }))))
+    .map((x) => `<div class="accept-row"><span class="day-tag">Day ${x.day}</span>
+        <span class="txt">${factLink(x.line.text, x.line.fact_ids)} <span class="small muted">${esc(x.label)}</span></span>
+        <button type="button" class="toggle" data-accept="${esc(x.line.fact_ids.join(","))}">Reviewer accepted this</button></div>`)
+    .join("");
+  const field = (key, label, value) =>
+    `<div class="field"><label for="f-${key}">${esc(label)}</label><input type="text" id="f-${key}" value="${esc(value)}"></div>`;
+  const prior = pc.logs.length
+    ? `<section class="card"><h3>Earlier logs for this case</h3>${pc.logs.map((l) => `<p class="small"><strong>${esc(l.created_at)}</strong> · ${esc(l.outcome)} · day challenged ${esc(l.day_challenged ?? "—")}</p>`).join("")}</section>`
+    : "";
+  app.innerHTML = `
+    <div class="pagehead"><h1>Post-call log: ${esc(c.patient_name)}</h1><span class="sub">About 30 seconds</span>
+      <div class="actions">${caseNav(c, "log")}</div></div>
+    <form id="log-form" class="stack">
+      <section class="card"><h3>What the reviewer argued</h3>
+        <div class="checks">${cfg.argument_picks.map((a, i) => `<label><input type="checkbox" name="arg" value="${esc(a)}" id="arg${i}"> ${esc(a)}</label>`).join("")}</div>
+        <div class="field" style="margin-top:10px"><label for="args-text">In their words (optional)</label><textarea id="args-text"></textarea></div>
+        <div class="form-grid">
+          <div class="field"><label for="day-ch">Day challenged</label><select id="day-ch"><option value="">—</option>${b.grid.rows.map((r) => `<option value="${r.day}">Day ${r.day} (${esc(r.rating)})</option>`).join("")}</select></div>
+          <div class="field"><label for="outcome">Outcome</label><select id="outcome" required><option value="">Choose…</option>${cfg.outcomes.map((o) => `<option>${esc(o)}</option>`).join("")}</select></div>
+          ${field("final_determination", "Final determination (starts the 30-day deletion clock)", pc.final_determination || "")}
+        </div>
+      </section>
+      <section class="card"><h3>Grid facts the reviewer accepted</h3>
+        ${acceptRows || `<p class="none">No hospital-only care in the grid.</p>`}</section>
+      <section class="card"><h3>Shared Excel row</h3>
+        <div class="form-grid">
+          ${field("service_department", "Service Department", d.service_department)}
+          ${field("level_of_care_on_discharge", "Level of care on discharge", d.level_of_care_on_discharge || pc.preview["Level of care on discharge"])}
+          ${field("secondary_payer", "Secondary Payer", d.secondary_payer || pc.preview["Secondary Payer"])}
+          ${field("date_of_denial", "Date of Denial", d.date_of_denial)}
+          ${field("denial_reason", "Denial Reason", d.denial_reason)}
+          ${field("p2p_offered", "Peer to Peer offered", d.p2p_offered)}
+          ${field("p2p_accepted", "Peer to Peer Accepted", d.p2p_accepted)}
+          ${field("p2p_date", "Peer to Peer Date", d.p2p_date)}
+          ${field("pa_name", "PA for Peer to Peer", d.pa_name)}
+        </div>
+        <div class="field"><label for="f-additional_notes">Additional Notes</label><textarea id="f-additional_notes"></textarea></div>
+        <button class="btn primary" type="submit">Save log and build Excel row</button>
+        <p class="err" id="log-err" hidden></p>
+      </section>
+      <section class="card" id="excel-out" hidden></section>
+      ${prior}
+    </form>`;
+  wireFactLinks(app, id);
+  app.querySelectorAll("[data-accept]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const ids = btn.dataset.accept.split(",");
+      const on = !btn.classList.contains("on");
+      btn.classList.toggle("on", on);
+      btn.textContent = on ? "✓ Accepted" : "Reviewer accepted this";
+      ids.forEach((fid) => (on ? accepted.add(fid) : accepted.delete(fid)));
+    }),
+  );
+  document.getElementById("log-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = (k) => document.getElementById(k).value;
+    const body = {
+      arguments: [...app.querySelectorAll("input[name=arg]:checked")].map((x) => x.value),
+      arguments_text: v("args-text"),
+      day_challenged: v("day-ch") ? Number(v("day-ch")) : null,
+      outcome: v("outcome"),
+      accepted_fact_ids: [...accepted],
+    };
+    ["service_department", "level_of_care_on_discharge", "secondary_payer", "date_of_denial", "denial_reason",
+      "p2p_offered", "p2p_accepted", "p2p_date", "pa_name", "final_determination", "additional_notes"].forEach((k) => {
+      body[k] = v(`f-${k}`);
+    });
+    const err = document.getElementById("log-err");
+    err.hidden = true;
+    try {
+      const res = await api(`/api/cases/${id}/postcall`, { method: "POST", body });
+      const out = document.getElementById("excel-out");
+      out.hidden = false;
+      out.innerHTML = `<h3>Ready to paste into the shared Excel file</h3>
+        <div class="excel-wrap"><table class="excel" data-testid="excel-row"><tr>${res.columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr>
+          <tr>${res.columns.map((k) => `<td>${esc(res.values[k])}</td>`).join("")}</tr></table></div>
+        <div class="row" style="margin-top:10px"><button class="btn primary" type="button" id="copy-row">Copy row</button>
+          <span class="small muted">Saved. A de-identified record was added to the permanent log.</span></div>`;
+      document.getElementById("copy-row").addEventListener("click", () => copyText(res.excel_row));
+      out.scrollIntoView({ block: "start" });
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    }
+  });
+}
+
+// ------------------------------------------------------------------ screens: records
+
+async function renderRecords(tab = "access") {
+  await ensureConfig();
+  setNav("records");
+  const tabs = [["access", "Access record"], ["rejections", "Rule rejections"], ["learning", "Learning loop"]];
+  let body = "";
+  if (tab === "access") {
+    const d = await api("/api/access-log");
+    body = `<table class="table" data-testid="access-table"><thead><tr><th>When</th><th>Who</th><th>Case</th><th>Action</th></tr></thead><tbody>
+      ${d.entries.map((e) => `<tr><td>${esc(e.ts)}</td><td>${esc(e.username)}</td><td class="mono">${esc(e.case_id || "")}</td><td>${esc(e.action)}</td></tr>`).join("")}</tbody></table>`;
+  } else if (tab === "rejections") {
+    const d = await api("/api/rejections");
+    body = `<p class="small muted" style="margin-bottom:8px">Every fact or sentence the rule engine rejected, kept for the evaluation set.</p>
+      <table class="table"><thead><tr><th>Rule</th><th>Code</th><th>Stage</th><th>Item</th><th>Extractor</th></tr></thead><tbody>
+      ${d.entries.map((e) => `<tr><td>${e.rule}</td><td class="mono">${esc(e.code)}</td><td>${esc(e.stage)}</td><td>${esc(e.item)}</td><td class="small">${esc(e.extractor)}</td></tr>`).join("")}</tbody></table>`;
+  } else {
+    const d = await api("/api/learning");
+    body = d.items.length
+      ? `<p class="small muted" style="margin-bottom:8px">From ${d.records} de-identified post-call record(s). Edit strengths in config/hospital_only_care.yaml.</p>
+        <table class="table"><thead><tr><th>Hospital-only care item</th><th>Accepted</th><th>By payer</th></tr></thead><tbody>
+        ${d.items.map((i) => `<tr><td>${esc(i.label)}</td><td>${i.accepted}/${i.presented}</td>
+          <td class="small">${Object.entries(i.by_payer).map(([p, v]) => `${esc(p)} ${v[0]}/${v[1]}`).join("; ")}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty">No post-call logs yet.</div>`;
+  }
+  app.innerHTML = `<div class="pagehead"><h1>Records</h1></div><section class="card">
+    <div class="tabs">${tabs.map(([k, l]) => `<button type="button" class="${k === tab ? "on" : ""}" data-rtab="${k}">${esc(l)}</button>`).join("")}</div>
+    ${body}</section>`;
+  app.querySelectorAll("[data-rtab]").forEach((b) => b.addEventListener("click", () => renderRecords(b.dataset.rtab)));
+}
+
+// ------------------------------------------------------------------ router
+
+async function route() {
+  clearTimeout(pollTimer);
+  if (dialog.open) dialog.close();
+  const hash = location.hash || "#/queue";
+  const parts = hash.replace(/^#\//, "").split("/");
+  try {
+    if (parts[0] === "login") return renderLogin();
+    if (parts[0] === "new") return await renderNew();
+    if (parts[0] === "records") return await renderRecords();
+    if (parts[0] === "case" && parts[1]) {
+      if (parts[2] === "call") return await renderCall(parts[1]);
+      if (parts[2] === "log") return await renderLog(parts[1]);
+      return await renderReview(parts[1]);
+    }
+    return await renderQueue();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return renderLogin();
+    app.innerHTML = `<section class="card"><p class="err">${esc(e.message)}</p></section>`;
+    return undefined;
+  }
+}
+
+document.getElementById("signout").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST" });
+  state.config = null;
+  location.hash = "#/login";
+});
+
+window.addEventListener("hashchange", route);
+route();

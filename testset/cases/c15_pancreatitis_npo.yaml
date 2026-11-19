@@ -1,0 +1,66 @@
+id: c15
+title: Pancreatitis NPO with IV hydromorphone through day 3, clears day 4, Aetna
+nurse_message: |
+  Aetna denial, days 4 and 5 not certified. Accept denial or request P2P?
+patient: {name: "Testpatient, Olga", mrn: SYN0015, birth_date: 1972-02-02, sex: female}
+encounter:
+  id: E0015
+  arrival: 2026-03-03 08:00
+  admit_order_time: 2026-03-03 12:00
+  admit_status: inpatient
+  discharge: 2026-03-07 12:00
+  service: Medicine
+coverage: {payer: Aetna, plan: Open Choice PPO}
+documents:
+  - id: d1
+    type: H&P
+    author: Ray Moon, MD
+    role: physician
+    at: 2026-03-03 12:30
+    text: |
+      54 year old woman with epigastric pain radiating to the back, lipase 2,300, CT with peripancreatic stranding.
+      Acute pancreatitis, gallstone. NPO, lactated Ringer's at 150 mL/hr, hydromorphone 0.5 mg IV q3h prn.
+  - id: d2
+    type: Progress note
+    author: Ray Moon, MD
+    role: physician
+    at: 2026-03-04 09:00
+    text: |
+      Persistent nausea and vomiting with sips. Remains NPO.
+      Hydromorphone 0.5 mg IV used every 3 hours.
+  - id: d3
+    type: Progress note
+    author: Ray Moon, MD
+    role: physician
+    at: 2026-03-05 09:00
+    text: |
+      Pain improving, still unable to tolerate clear liquids, vomited after sips this morning.
+      Continue lactated Ringer's at 150 mL/hr. Hydromorphone 0.5 mg IV q3h prn, used 4 times.
+  - id: d4
+    type: Progress note
+    author: Ray Moon, MD
+    role: physician
+    at: 2026-03-06 09:00
+    text: |
+      Tolerating clear liquids, advanced diet to low fat.
+      Oxycodone 5 mg PO q4h prn. Awaiting surgery consult for cholecystectomy timing.
+mar:
+  - {at: 2026-03-03 12:45, med: lactated ringers, route: IV, rate: 150 mL/hr, continuous: true, fluid_kind: maintenance}
+  - [2026-03-03 13:00, hydromorphone, 0.5 mg, IV, q3h prn]
+  - [2026-03-04 07:00, hydromorphone, 0.5 mg, IV, q3h prn]
+  - [2026-03-04 13:00, hydromorphone, 0.5 mg, IV, q3h prn]
+  - {at: 2026-03-04 08:00, med: lactated ringers, route: IV, rate: 150 mL/hr, continuous: true, fluid_kind: maintenance}
+  - {at: 2026-03-05 08:00, med: lactated ringers, route: IV, rate: 150 mL/hr, continuous: true, fluid_kind: maintenance}
+  - [2026-03-05 10:00, hydromorphone, 0.5 mg, IV, q3h prn]
+  - [2026-03-06 10:00, oxycodone, 5 mg, PO, q4h prn]
+flowsheet: []
+key:
+  key_facts:
+    - {day: 3, loc: no_oral_intake}
+    - {day: 2, loc: no_oral_intake}
+  absent_facts:
+    - {day: 4, loc: no_oral_intake}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, sepsis, severe pancreatitis]
+  traps: [oral_intake]

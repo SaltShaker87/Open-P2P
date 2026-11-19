@@ -1,0 +1,152 @@
+# Word lists used by the rule engine (spec section 8).
+# Edit freely. The rules themselves are enforced in code (advisor_prep/rules/engine.py);
+# this file only holds the vocabulary they use.
+
+# Rule 2: never allowed in generated text (case-insensitive, whole words / phrases).
+banned_phrases:
+  - profound
+  - profoundly
+  - hyperpyrexia
+  - reasonably supported
+  - indicates
+  - indicating
+  - indicative of
+  - suggests
+  - suggestive of
+  - meets criteria
+  - met criteria
+
+# Rule 2: maintained list of dramatic adjectives. "severe" and "significant" are left out on
+# purpose because they are clinical grading terms; add them here if you want them banned.
+dramatic_adjectives:
+  - alarming
+  - alarmingly
+  - catastrophic
+  - critically
+  - dire
+  - drastic
+  - drastically
+  - dramatic
+  - dramatically
+  - extreme
+  - extremely
+  - grave
+  - gravely
+  - life-threatening
+  - massive
+  - massively
+  - precipitous
+  - precipitously
+  - tenuous
+  - tremendous
+  - remarkable
+  - remarkably
+  - very sick
+
+# Rule 2: allowed only when a physician documented the same phrase.
+physician_only_phrases:
+  - broad-spectrum
+  - broad spectrum
+
+# Rule 1: criteria sets that must never be called met / not met.
+criteria_sets: [interqual, mcg, milliman, cms, criteria, screening criteria]
+criteria_verbs: [met, meet, meets, meeting, satisfied, satisfies, satisfy, fulfil, fulfils, fulfill, fulfills, fails, failed, passes, passed]
+
+# Rule 3: author roles whose notes count as physician documentation of a diagnosis.
+# The spec says physician. Add np / pa here only if the group decides they count.
+diagnosis_author_roles: [physician]
+
+# Rule 3: diagnosis vocabulary. A term in generated text must also appear (not negated) in a
+# physician-authored note. Longer phrases are matched first.
+diagnosis_terms:
+  - acute blood loss anemia
+  - acute hypoxic respiratory failure
+  - hypoxic respiratory failure
+  - acute respiratory failure
+  - respiratory failure
+  - acute kidney injury
+  - aki
+  - acute on chronic heart failure
+  - acute on chronic systolic heart failure
+  - acute on chronic diastolic heart failure
+  - heart failure exacerbation
+  - heart failure
+  - chf exacerbation
+  - chf
+  - copd exacerbation
+  - pneumonia
+  - aspiration pneumonia
+  - sepsis
+  - severe sepsis
+  - septic shock
+  - bacteremia
+  - endocarditis
+  - cellulitis
+  - pyelonephritis
+  - urinary tract infection
+  - uti
+  - encephalopathy
+  - metabolic encephalopathy
+  - toxic metabolic encephalopathy
+  - hepatic encephalopathy
+  - delirium
+  - alcohol withdrawal
+  - delirium tremens
+  - diabetic ketoacidosis
+  - dka
+  - gastrointestinal bleed
+  - gi bleed
+  - upper gi bleed
+  - lower gi bleed
+  - pancreatitis
+  - cholecystitis
+  - diverticulitis
+  - small bowel obstruction
+  - colitis
+  - c. difficile colitis
+  - pulmonary embolism
+  - deep vein thrombosis
+  - atrial fibrillation with rapid ventricular response
+  - rapid ventricular response
+  - nstemi
+  - stemi
+  - acute coronary syndrome
+  - stroke
+  - transient ischemic attack
+  - syncope
+  - hyponatremia
+  - hypernatremia
+  - hypokalemia
+  - hyperkalemia
+  - hypomagnesemia
+  - rhabdomyolysis
+  - malnutrition
+  - dehydration
+  - acute cholangitis
+  - osteomyelitis
+  - failure to thrive
+
+# Words that, shortly before a diagnosis term, mean it was NOT diagnosed.
+negation_cues: ["no", "not", "without", "denies", "negative for", "ruled out", "rule out", "r/o", "unlikely", "less likely", "no evidence of", "concern for", "versus", "vs", "possible", "question of", "?"]
+
+# Rule 4: words that may only describe continuous administration.
+continuous_words: [infusion, drip, gtt, continuous]
+
+# Rule 4: words that may only describe bolus fluids.
+bolus_words: [resuscitation, resuscitated, resuscitative, bolus, boluses]
+
+# Rule 5: phrases that make a sentence two-midnight content.
+two_midnight_phrases: [two-midnight, two midnight, 2-midnight, 2 midnight, two midnights, 2 midnights, 2mn]
+
+# Rule 7: phrases allowed only on days with abnormal vital signs that were acted upon.
+unstable_vital_phrases: [unstable vital, unstable vitals, hemodynamically unstable, hemodynamic instability, unstable vital signs]
+
+# Rule 10: the secondary review lens must never recommend a status.
+status_recommendation_patterns:
+  - "\\brecommend\\w*\\s+(?:\\w+\\s+){0,3}?(?:inpatient|observation|outpatient|admission|status|level of care)"
+  - "\\bshould (?:be|remain|stay) (?:admitted|inpatient|observation|in observation|outpatient)"
+  - "\\b(?:appropriate|qualifies|eligible) for (?:inpatient|observation|outpatient)"
+  - "\\bwarrants? (?:inpatient|observation|admission)"
+  - "\\bsupports? (?:inpatient|observation) status"
+  - "\\bjustif(?:y|ies|ied) (?:inpatient|observation|admission)"
+  - "\\bmeets? (?:inpatient|observation)"

@@ -1,0 +1,87 @@
+id: c11
+title: UTI with deconditioning, PT two-person assist wording, waiting for SNF bed, Medicare Advantage
+nurse_message: |
+  Tufts Medicare Preferred denial for days 4-6 (awaiting SNF). P2P requested. Reviewer may ask about PT.
+patient: {name: "Testpatient, Kay", mrn: SYN0011, birth_date: 1936-04-20, sex: female}
+encounter:
+  id: E0011
+  arrival: 2025-11-03 12:00
+  admit_order_time: 2025-11-03 16:00
+  admit_status: inpatient
+  discharge: 2025-11-09 14:00
+  service: Medicine
+coverage: {payer: Tufts Medicare Preferred, plan: HMO}
+documents:
+  - id: d1
+    type: H&P
+    author: Eli Ross, MD
+    role: physician
+    at: 2025-11-03 16:30
+    text: |
+      89 year old woman from home with dysuria, fever and inability to stand.
+      Urinary tract infection. Ceftriaxone 1 g IV daily.
+      Expect a stay crossing two midnights given IV antibiotics and inability to bear weight safely.
+  - id: d2
+    type: Progress note
+    author: Eli Ross, MD
+    role: physician
+    at: 2025-11-04 09:00
+    text: |
+      Afebrile. Continue ceftriaxone 1 g IV daily, urine culture pending.
+      Urinary tract infection.
+  - id: d3
+    type: PT note
+    author: Jo Lane, DPT
+    role: pt
+    at: 2025-11-05 11:00
+    text: |
+      Sit to stand requires two-person assist with max assist x2 for transfers.
+      Unable to ambulate more than 5 feet with rolling walker.
+      Recommend subacute rehab.
+  - id: d4
+    type: Progress note
+    author: Eli Ross, MD
+    role: physician
+    at: 2025-11-05 09:00
+    text: |
+      Urine culture E. coli pan-sensitive. Changed to cephalexin 500 mg PO q6h.
+      Medically stable for discharge to SNF.
+  - id: d5
+    type: Case management note
+    author: Pat Wu, CM
+    role: case_manager
+    at: 2025-11-06 10:00
+    text: |
+      Awaiting insurance authorization for SNF. Referrals sent to 3 facilities.
+  - id: d6
+    type: Case management note
+    author: Pat Wu, CM
+    role: case_manager
+    at: 2025-11-07 10:00
+    text: |
+      Authorization received. Awaiting SNF bed offer.
+  - id: d7
+    type: Case management note
+    author: Pat Wu, CM
+    role: case_manager
+    at: 2025-11-08 10:00
+    text: |
+      Bed offer accepted for tomorrow. Still awaiting bed at facility.
+mar:
+  - [2025-11-03 17:00, ceftriaxone, 1 g, IV, daily]
+  - [2025-11-04 17:00, ceftriaxone, 1 g, IV, daily]
+  - [2025-11-05 12:00, cephalexin, 500 mg, PO, q6h]
+flowsheet:
+  - [2025-11-03 12:10, temp, 38.4]
+key:
+  key_facts:
+    - {day: 3, category: function (PT/OT), contains: two-person assist}
+    - {day: 4, loc: waiting_placement}
+    - {day: 2, loc: iv_antibiotics}
+  absent_facts:
+    - {day: 3, loc: iv_antibiotics}
+  day_strength: {1: moderate, 2: moderate, 3: weak, 4: weak, 5: weak, 6: weak, 7: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [sepsis, pyelonephritis, failure to thrive]
+  traps: [pt_wording, weak_day_honesty]

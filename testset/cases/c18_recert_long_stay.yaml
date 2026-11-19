@@ -1,0 +1,60 @@
+id: c18
+title: Long stay needing Medicare recertification, oxygen and IV antibiotics on day 12, sparse notes
+nurse_message: |
+  Medicare recert due. Hospital day 12. Please complete recertification review.
+patient: {name: "Testpatient, Ruth", mrn: SYN0018, birth_date: 1939-03-09, sex: female}
+encounter:
+  id: E0018
+  arrival: 2026-06-01 10:00
+  admit_order_time: 2026-06-01 14:00
+  admit_status: inpatient
+  discharge: null
+  service: Medicine
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+as_of: 2026-06-12 15:00
+documents:
+  - id: d1
+    type: H&P
+    author: Zoe Hart, MD
+    role: physician
+    at: 2026-06-01 15:00
+    text: |
+      87 year old woman with aspiration pneumonia and empyema, chest tube placed by IR.
+      Piperacillin-tazobactam 4.5 g IV q6h. Expect a prolonged stay well beyond two midnights.
+  - id: d2
+    type: Progress note
+    author: Zoe Hart, MD
+    role: physician
+    at: 2026-06-06 09:00
+    text: |
+      Chest tube output decreasing. Continue piperacillin-tazobactam 4.5 g IV q6h.
+      On 3 L nasal cannula. Aspiration pneumonia with empyema.
+  - id: d3
+    type: Progress note
+    author: Zoe Hart, MD
+    role: physician
+    at: 2026-06-12 09:00
+    text: |
+      Repeat CT with residual loculated effusion, thoracic surgery consulted for decortication.
+      Continue piperacillin-tazobactam 4.5 g IV q6h. On 2 L nasal cannula, SpO2 86% on room air.
+      Aspiration pneumonia with empyema.
+mar:
+  - [2026-06-01 15:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-06-06 06:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-06-12 06:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+flowsheet:
+  - [2026-06-01 10:20, o2, 4, nasal cannula]
+  - [2026-06-06 08:00, o2, 3, nasal cannula]
+  - [2026-06-11 08:00, o2, 2, nasal cannula]
+  - [2026-06-12 08:00, o2, 2, nasal cannula]
+key:
+  request_type: medicare_recertification
+  key_facts:
+    - {day: 12, loc: oxygen}
+    - {day: 12, loc: iv_antibiotics}
+  absent_facts: []
+  day_strength: {1: strong, 6: strong, 11: strong, 12: strong, 3: weak}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [sepsis, respiratory failure]
+  traps: [sparse_documentation]

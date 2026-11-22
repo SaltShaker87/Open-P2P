@@ -6,6 +6,16 @@
   <title>Advisor Prep</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f4e79'/%3E%3Cpath d='M9 22V10h7a5 5 0 0 1 0 10h-4' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("advisor-prep-theme");
+        if (t === "light" || t === "sepia" || t === "dark") {
+          document.documentElement.dataset.theme = t;
+        }
+      } catch (_) { /* ignore storage errors */ }
+    })();
+  </script>
 </head>
 <body>
   <header class="topbar" id="topbar" hidden>
@@ -19,6 +29,11 @@
     <span class="mode" id="mode-banner"></span>
     <a class="ai-badge" id="ai-badge" href="#/settings" data-testid="ai-badge" title="Configure AI model connection"></a>
     <span class="spacer"></span>
+    <div class="theme-switcher" role="group" aria-label="Color theme" data-testid="theme-switcher">
+      <button type="button" data-theme-choice="light" title="Light theme">Light</button>
+      <button type="button" data-theme-choice="sepia" title="Sepia theme (warm, easy on the eyes)">Sepia</button>
+      <button type="button" data-theme-choice="dark" title="Dark theme">Dark</button>
+    </div>
     <span class="who" id="who"></span>
     <button class="link" id="signout" type="button">Sign out</button>
   </header>

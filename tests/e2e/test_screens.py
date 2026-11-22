@@ -329,3 +329,35 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
     finally:
         llm_srv.shutdown()
         llm_srv.server_close()
+
+
+def test_theme_switcher_sepia_and_dark(page: Page) -> None:
+    switcher = page.locator("[data-testid=theme-switcher]")
+    expect(switcher).to_be_visible()
+
+    # Switch to dark mode from the top bar
+    switcher.locator("[data-theme-choice=dark]").click()
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    dark_bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert dark_bg == "rgb(17, 22, 29)"
+
+    # Reload preserves the selected theme
+    page.reload()
+    expect(page.locator("h1")).to_have_text("Queue")
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    expect(switcher.locator("[data-theme-choice=dark]")).to_have_attribute("aria-pressed", "true")
+
+    # Switch to sepia from Settings -> Appearance and verify sync
+    page.click("[data-nav=settings]")
+    appearance = page.locator("[data-testid=appearance-settings]")
+    expect(appearance).to_be_visible()
+    appearance.locator("[data-theme-choice=sepia]").click()
+    assert page.evaluate("document.documentElement.dataset.theme") == "sepia"
+    sepia_bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert sepia_bg == "rgb(212, 197, 171)"
+    expect(switcher.locator("[data-theme-choice=sepia]")).to_have_attribute("aria-pressed", "true")
+    no_horizontal_scroll(page)
+
+    # Switch back to light
+    switcher.locator("[data-theme-choice=light]").click()
+    assert page.evaluate("document.documentElement.dataset.theme") == "light"

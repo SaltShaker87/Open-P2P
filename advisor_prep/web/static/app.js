@@ -4,6 +4,54 @@
 const app = document.getElementById("app");
 const state = { config: null, cache: new Map() };
 
+// ------------------------------------------------------------------ theme
+
+const THEME_KEY = "advisor-prep-theme";
+const THEMES = [
+  { id: "light", label: "Light", desc: "Crisp white cards with high contrast." },
+  { id: "sepia", label: "Sepia", desc: "Warm beige paper tones, easier on the eyes." },
+  { id: "dark", label: "Dark", desc: "Low-glare dark slate for dim rooms or long shifts." },
+];
+const VALID_THEMES = new Set(THEMES.map((t) => t.id));
+
+function getTheme() {
+  const fromDom = document.documentElement.dataset.theme;
+  if (VALID_THEMES.has(fromDom)) return fromDom;
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (VALID_THEMES.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "light";
+}
+
+function syncThemeButtons(theme) {
+  document.querySelectorAll("[data-theme-choice]").forEach((el) => {
+    const on = el.dataset.themeChoice === theme;
+    el.classList.toggle("on", on);
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function applyTheme(theme, persist = true) {
+  const next = VALID_THEMES.has(theme) ? theme : "light";
+  document.documentElement.dataset.theme = next;
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  syncThemeButtons(next);
+}
+
+document.querySelectorAll("#topbar [data-theme-choice]").forEach((btn) => {
+  btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
+});
+applyTheme(getTheme(), false);
+
 // ------------------------------------------------------------------ utilities
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -879,12 +927,33 @@ async function renderSettings() {
     )
     .join("");
 
+  const currentTheme = getTheme();
+  const themeCards = THEMES.map(
+    (t) => `<button type="button" class="theme-card${t.id === currentTheme ? " on" : ""}" data-theme-choice="${esc(t.id)}" aria-pressed="${t.id === currentTheme ? "true" : "false"}">
+      <div class="theme-swatch ${esc(t.id)}" aria-hidden="true">
+        <span class="sw-bar"></span><span class="sw-card"></span><span class="sw-ink"></span>
+      </div>
+      <div>
+        <div class="provider-title">${esc(t.label)}</div>
+        <div class="provider-desc">${esc(t.desc)}</div>
+      </div>
+    </button>`,
+  ).join("");
+
   app.innerHTML = `
     <div class="pagehead">
       <h1>Settings</h1>
-      <span class="sub">Choose where the AI model runs. Changes take effect right away — no restart needed.</span>
+      <span class="sub">Choose appearance and where the AI model runs. Changes take effect right away — no restart needed.</span>
     </div>
     <div class="settings-wrap">
+      <section class="card" data-testid="appearance-settings">
+        <h2 style="margin-bottom:4px">Appearance</h2>
+        <p class="small muted" style="margin-bottom:12px">
+          Pick a color scheme for this browser. You can also switch anytime from the top bar.
+        </p>
+        <div class="theme-options">${themeCards}</div>
+      </section>
+
       <form class="card" id="model-form">
         <h2 style="margin-bottom:4px">AI Model Connection</h2>
         <p class="small muted" style="margin-bottom:12px">
@@ -1007,6 +1076,10 @@ async function renderSettings() {
         <div class="status-box" id="fhir-status" data-testid="fhir-status" hidden></div>
       </form>
     </div>`;
+
+  app.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
+  });
 
   const statusBox = document.getElementById("model-status");
   const showStatus = (kind, msg, busy = false) => {

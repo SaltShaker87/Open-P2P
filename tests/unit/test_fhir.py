@@ -122,7 +122,9 @@ def fake_epic(pub: rsa.RSAPublicKey, log: list[str]) -> httpx.MockTransport:
         log.append(f"{req.method} {req.url.path}")
         if url.startswith(TOKEN):
             form = parse_qs(req.content.decode())
-            claims = jwt.decode(form["client_assertion"][0], pub, algorithms=["RS384"], audience=TOKEN)
+            tok = form["client_assertion"][0]
+            assert jwt.get_unverified_header(tok).get("kid") == "advisor-prep-sandbox-1"
+            claims = jwt.decode(tok, pub, algorithms=["RS384"], audience=TOKEN)
             assert claims["iss"] == claims["sub"] == "client-123"
             assert form["grant_type"] == ["client_credentials"]
             return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
@@ -172,6 +174,33 @@ def test_synthetic_mode_only_allows_epic_test_environment(key_path: tuple[Path, 
     s.fhir_base_url = "https://epicproxy.hospital.org/api/FHIR/R4"
     with pytest.raises(FhirError):
         EpicFhirGatherer(s)
+    s2 = epic_settings(key_path[0])
+    s2.fhir_token_url = "https://epicproxy.hospital.org/oauth2/token"
+    with pytest.raises(FhirError):
+        EpicFhirGatherer(s2)
+
+
+def test_connection_and_missing_credentials(key_path: tuple[Path, rsa.RSAPublicKey]) -> None:
+    path, pub = key_path
+    g = EpicFhirGatherer(epic_settings(path), transport=fake_epic(pub, []))
+    res = g.test_connection(sample_patient_id="p1")
+    assert res["ok"] is True
+    assert res["patient_name"] == "Testpatient, Fhir"
+    assert "Connected to Epic FHIR" in res["message"]
+
+    missing_id = EpicFhirGatherer(
+        Settings(fhir_base_url=BASE, fhir_token_url=TOKEN, fhir_client_id="", fhir_private_key_path=str(path)),
+        transport=fake_epic(pub, []),
+    ).test_connection(sample_patient_id="p1")
+    assert missing_id["ok"] is False
+    assert "Client ID" in missing_id["message"]
+
+    missing_key = EpicFhirGatherer(
+        Settings(fhir_base_url=BASE, fhir_token_url=TOKEN, fhir_client_id="abc", fhir_private_key_path="/no/such/key"),
+        transport=fake_epic(pub, []),
+    ).test_connection(sample_patient_id="p1")
+    assert missing_key["ok"] is False
+    assert "not found" in missing_key["message"]
 
 
 def test_missing_categories_are_recorded(key_path: tuple[Path, rsa.RSAPublicKey]) -> None:

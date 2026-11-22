@@ -78,7 +78,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "eval":
         from advisor_prep.eval.harness import run_eval, write_report
+        from advisor_prep.storage import Store
 
+        db_path = settings.resolved_db_path()
+        if db_path.exists():
+            store = Store(db_path)
+            try:
+                settings = settings.with_model_overrides(store.get_setting("model"))
+            finally:
+                store.close()
         if args.extractor:
             settings.extractor = args.extractor
         if args.model:

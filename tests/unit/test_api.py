@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -167,3 +168,199 @@ def test_delete_case(client: TestClient, store: Store) -> None:
 def test_logout(client: TestClient) -> None:
     client.post("/api/logout")
     assert client.get("/api/cases").status_code == 401
+
+
+def test_model_settings_save_probe_and_live_rebuild(settings: Settings, store: Store) -> None:
+    import json
+
+    import httpx
+
+    seen_auth: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers.get("authorization"))
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "spark-nemotron"}]})
+        body = json.loads(request.content)
+        note = body["messages"][-1]["content"]
+        if note == "Reply with OK.":
+            return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+        facts = []
+        if "Unable to wean oxygen" in note:
+            facts = [
+                {
+                    "category": "IV medication",
+                    "statement": "Furosemide 40 mg IV (BID)",
+                    "quote": (
+                        "Continue furosemide 40 mg IV BID today, potassium 3.2, "
+                        "repleted with potassium chloride 20 mEq IV."
+                    ),
+                    "exact_value": {"medication": "furosemide", "dose": "40 mg", "route": "IV", "continuous": False},
+                }
+            ]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"facts": facts})}}]})
+
+    store.create_user("advisor", "correct-horse-battery", "Test Advisor")
+    app = create_app(
+        settings,
+        store,
+        sync_build=True,
+        start_background=False,
+        llm_transport=httpx.MockTransport(handler),
+    )
+    with TestClient(app) as c:
+        c.post("/api/login", json={"username": "advisor", "password": "correct-horse-battery"})
+        initial = c.get("/api/settings/model").json()
+        assert initial["extractor"] == "heuristic"
+        assert initial["has_api_key"] is False
+        assert "api_key" not in initial
+
+        # Probe models before saving (also verifies /v1 auto-added)
+        m = c.post("/api/settings/model/models", json={"base_url": "http://127.0.0.1:11435"}).json()
+        assert m["ok"] is True and m["models"] == ["spark-nemotron"] and m["base_url"] == "http://127.0.0.1:11435/v1"
+
+        # Test connection
+        t = c.post(
+            "/api/settings/model/test",
+            json={"base_url": "http://127.0.0.1:11435", "model": "spark-nemotron", "api_key": "secret-123"},
+        ).json()
+        assert t["ok"] is True and t["model"] == "spark-nemotron"
+        assert seen_auth[-1] == "Bearer secret-123"
+
+        # Save custom endpoint with API key; key must never come back in plaintext
+        saved = c.put(
+            "/api/settings/model",
+            json={
+                "extractor": "llm",
+                "provider": "custom",
+                "base_url": "http://127.0.0.1:11435",
+                "model": "spark-nemotron",
+                "api_key": "secret-123",
+                "timeout_seconds": 300,
+                "temperature": 0.0,
+            },
+        ).json()
+        assert saved["extractor"] == "llm"
+        assert saved["base_url"] == "http://127.0.0.1:11435/v1"
+        assert saved["has_api_key"] is True
+        assert "api_key" not in saved
+        assert c.get("/api/config").json()["model_label"] == "AI: spark-nemotron"
+
+        # Building a case immediately uses the newly saved live AI extractor
+        cid = new_case(c, "c01")
+        case = c.get(f"/api/cases/{cid}").json()
+        assert case["brief"]["extractor"] == "llm:spark-nemotron"
+        assert any(f["extractor"] == "llm:spark-nemotron" for f in case["brief"]["facts"])
+
+        # Re-saving without api_key preserves the existing key; clear_api_key removes it
+        c.put(
+            "/api/settings/model",
+            json={
+                "extractor": "llm",
+                "provider": "custom",
+                "base_url": "http://127.0.0.1:11435/v1",
+                "model": "spark-nemotron",
+            },
+        )
+        assert c.get("/api/settings/model").json()["has_api_key"] is True
+        c.put(
+            "/api/settings/model",
+            json={
+                "extractor": "llm",
+                "provider": "custom",
+                "base_url": "http://127.0.0.1:11435/v1",
+                "model": "spark-nemotron",
+                "clear_api_key": True,
+            },
+        )
+        assert c.get("/api/settings/model").json()["has_api_key"] is False
+
+
+def test_real_mode_blocks_non_local_model_settings(settings: Settings, store: Store) -> None:
+    settings.data_mode = "real"
+    store.create_user("a", "long-enough-pw", "A")
+    app = create_app(settings, store, sync_build=True, start_background=False)
+    with TestClient(app) as c:
+        c.post("/api/login", json={"username": "a", "password": "long-enough-pw"})
+        r = c.put(
+            "/api/settings/model",
+            json={"extractor": "llm", "provider": "custom", "base_url": "https://api.example.com/v1", "model": "gpt"},
+        )
+        assert r.status_code == 403
+        r2 = c.post("/api/settings/model/test", json={"base_url": "https://api.example.com/v1", "model": "gpt"})
+        assert r2.status_code == 403
+        r3 = c.post("/api/settings/model/models", json={"base_url": "https://api.example.com/v1"})
+        assert r3.status_code == 403
+
+
+def test_fhir_settings_test_and_case_gather(settings: Settings, store: Store, tmp_path: Path) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from tests.unit.test_fhir import BASE, RESOURCES, TOKEN, fake_epic
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key_file = tmp_path / "sandbox_key.pem"
+    key_file.write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    pub = key.public_key()
+
+    # Add Warren McGinnis resource so default sandbox test_connection succeeds
+    RESOURCES["Patient/e0w0LEDCYtfckT6N.CkJKCw3"] = {
+        "resourceType": "Patient",
+        "id": "e0w0LEDCYtfckT6N.CkJKCw3",
+        "name": [{"family": "McGinnis", "given": ["Warren"]}],
+    }
+
+    store.create_user("advisor", "correct-horse-battery", "Test Advisor")
+    app = create_app(
+        settings,
+        store,
+        sync_build=True,
+        start_background=False,
+        fhir_transport=fake_epic(pub, []),
+    )
+    with TestClient(app) as c:
+        c.post("/api/login", json={"username": "advisor", "password": "correct-horse-battery"})
+
+        # Synthetic mode refuses non-Epic sandbox URLs
+        bad = c.put(
+            "/api/settings/fhir",
+            json={
+                "client_id": "client-123",
+                "private_key_path": str(key_file),
+                "base_url": "https://epicproxy.hospital.org/api/FHIR/R4",
+            },
+        )
+        assert bad.status_code == 403
+
+        # Unconfigured FHIR returns a clear 422 rather than 500
+        unconf = c.post("/api/cases", json={"source": "fhir", "patient_id": "p1"})
+        assert unconf.status_code == 422 and "Client ID" in unconf.json()["detail"]
+
+        # Save sandbox FHIR settings and test connection
+        saved = c.put(
+            "/api/settings/fhir",
+            json={
+                "client_id": "client-123",
+                "private_key_path": str(key_file),
+                "base_url": BASE,
+                "token_url": TOKEN,
+            },
+        ).json()
+        assert saved["configured"] is True and saved["key_exists"] is True
+        assert c.get("/api/config").json()["fhir_configured"] is True
+
+        tested = c.post(
+            "/api/settings/fhir/test",
+            json={"client_id": "client-123", "private_key_path": str(key_file), "base_url": BASE, "token_url": TOKEN},
+        ).json()
+        assert tested["ok"] is True and "McGinnis" in tested["patient_name"]
+
+        # Pulling a case from FHIR now succeeds using the saved settings
+        created = c.post("/api/cases", json={"source": "fhir", "patient_id": "p1", "encounter_id": "e1"})
+        assert created.status_code == 200
+        case = c.get(f"/api/cases/{created.json()['id']}").json()
+        assert case["patient_name"] == "Testpatient, Fhir"
+        assert case["brief"]["grid"]["rows"][2]["rating"] == "strong"

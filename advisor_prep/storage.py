@@ -104,6 +104,12 @@ CREATE TABLE IF NOT EXISTS deid_log (
     accepted_facts_json TEXT,
     outcome TEXT
 );
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+);
 """
 
 
@@ -366,3 +372,26 @@ class Store:
                 d[k.removesuffix("_json")] = json.loads(d.pop(k) or "[]")
             out.append(d)
         return out
+
+    # ------------------------------------------------------------ persisted settings
+
+    def get_setting(self, key: str) -> dict[str, Any] | None:
+        with self.lock:
+            row = self.db.execute("SELECT value_json FROM app_settings WHERE key=?", (key,)).fetchone()
+        if not row:
+            return None
+        data = json.loads(row["value_json"])
+        return data if isinstance(data, dict) else None
+
+    def set_setting(self, key: str, value: dict[str, Any], username: str | None = None) -> None:
+        with self.tx() as db:
+            db.execute(
+                "INSERT INTO app_settings (key, value_json, updated_at, updated_by) VALUES (?,?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, "
+                "updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                (key, json.dumps(value), _now(), username),
+            )
+
+    def delete_setting(self, key: str) -> None:
+        with self.tx() as db:
+            db.execute("DELETE FROM app_settings WHERE key=?", (key,))

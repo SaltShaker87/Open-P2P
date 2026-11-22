@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,54 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = Path(os.environ.get("ADVISOR_PREP_CONFIG_DIR", ROOT / "config"))
+DEFAULT_SANDBOX_KEY_PATH = "data/epic_sandbox/privatekey.pem"
+DEFAULT_SANDBOX_CERT_PATH = "data/epic_sandbox/publickey509.pem"
+
+SANDBOX_PATIENTS: list[dict[str, str]] = [
+    {
+        "name": "Warren McGinnis",
+        "id": "e0w0LEDCYtfckT6N.CkJKCw3",
+        "note": "Notes, vitals, labs, procedures",
+    },
+    {
+        "name": "Elijah Davis",
+        "id": "egqBHVfQlt4Bw3XGXoxVxHg3",
+        "note": "Notes, medications, conditions",
+    },
+    {
+        "name": "Olivia Roberts",
+        "id": "eh2xYHuzl9nkSFVvV3osUHg3",
+        "note": "Notes, conditions",
+    },
+    {
+        "name": "Camila Lopez",
+        "id": "erXuFYUfucBZaryVksYEcMg3",
+        "note": "Labs, medications, procedures",
+    },
+    {
+        "name": "Derrick Lin",
+        "id": "eq081-VQEgP8drUUqCWzHfw3",
+        "note": "Medications, conditions",
+    },
+]
+
+MODEL_PROVIDERS: list[dict[str, Any]] = [
+    {
+        "id": "heuristic",
+        "label": "Offline baseline (no AI)",
+        "description": "Fast pattern-based baseline with no AI server required.",
+        "uses_endpoint": False,
+        "local_only_safe": True,
+    },
+    {
+        "id": "custom",
+        "label": "Custom endpoint (OpenAI-compatible)",
+        "description": "Any OpenAI-compatible server: vLLM, TensorFold, llama.cpp, Ollama, or a remote DGX Spark.",
+        "uses_endpoint": True,
+        "local_only_safe": True,
+    },
+]
+VALID_PROVIDERS = {p["id"] for p in MODEL_PROVIDERS if p["uses_endpoint"]}
 
 
 @dataclass
@@ -28,6 +76,7 @@ class Settings:
     retention_days_after_final: int = 30
     retention_max_age_days: int = 120
     extractor: str = "heuristic"
+    model_provider: str = "custom"
     model_base_url: str = "http://127.0.0.1:8000/v1"
     model_name: str = ""
     model_api_key: str = ""
@@ -35,10 +84,11 @@ class Settings:
     model_temperature: float = 0.0
     admission_window_hours: float = 12.0
     recert_day: int = 12
-    fhir_base_url: str = ""
-    fhir_token_url: str = ""
+    fhir_base_url: str = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"
+    fhir_token_url: str = "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/token"
     fhir_client_id: str = ""
     fhir_private_key_path: str = ""
+    fhir_key_id: str = "advisor-prep-sandbox-1"
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -47,6 +97,51 @@ class Settings:
 
     def resolved_db_path(self) -> Path:
         p = Path(self.db_path)
+        return p if p.is_absolute() else ROOT / p
+
+    def with_model_overrides(self, saved: dict[str, Any] | None) -> Settings:
+        """Return a copy with saved model settings applied (thread-safe)."""
+        if not saved:
+            return self
+        updates: dict[str, Any] = {}
+        if saved.get("extractor") in ("heuristic", "llm"):
+            updates["extractor"] = str(saved["extractor"])
+        if saved.get("provider") in VALID_PROVIDERS:
+            updates["model_provider"] = str(saved["provider"])
+        if "base_url" in saved and saved["base_url"] is not None:
+            updates["model_base_url"] = str(saved["base_url"])
+        if "model" in saved and saved["model"] is not None:
+            updates["model_name"] = str(saved["model"])
+        if "api_key" in saved and saved["api_key"] is not None:
+            updates["model_api_key"] = str(saved["api_key"])
+        if "timeout_seconds" in saved and saved["timeout_seconds"] is not None:
+            updates["model_timeout"] = float(saved["timeout_seconds"])
+        if "temperature" in saved and saved["temperature"] is not None:
+            updates["model_temperature"] = float(saved["temperature"])
+        return replace(self, **updates)
+
+    def with_fhir_overrides(self, saved: dict[str, Any] | None) -> Settings:
+        """Return a copy with saved Epic FHIR settings applied (thread-safe)."""
+        if not saved:
+            return self
+        updates: dict[str, Any] = {}
+        if "base_url" in saved and saved["base_url"] is not None:
+            updates["fhir_base_url"] = str(saved["base_url"])
+        if "token_url" in saved and saved["token_url"] is not None:
+            updates["fhir_token_url"] = str(saved["token_url"])
+        if "client_id" in saved and saved["client_id"] is not None:
+            updates["fhir_client_id"] = str(saved["client_id"])
+        if "private_key_path" in saved and saved["private_key_path"] is not None:
+            updates["fhir_private_key_path"] = str(saved["private_key_path"])
+        if "key_id" in saved and saved["key_id"] is not None:
+            updates["fhir_key_id"] = str(saved["key_id"])
+        return replace(self, **updates)
+
+    def resolved_fhir_key_path(self) -> Path | None:
+        raw = self.fhir_private_key_path.strip()
+        if not raw:
+            return None
+        p = Path(raw)
         return p if p.is_absolute() else ROOT / p
 
 
@@ -59,6 +154,7 @@ _MAP = {
     ("retention", "days_after_final_determination"): "retention_days_after_final",
     ("retention", "max_case_age_days"): "retention_max_age_days",
     ("model", "extractor"): "extractor",
+    ("model", "provider"): "model_provider",
     ("model", "base_url"): "model_base_url",
     ("model", "model"): "model_name",
     ("model", "api_key"): "model_api_key",
@@ -70,6 +166,7 @@ _MAP = {
     ("fhir", "token_url"): "fhir_token_url",
     ("fhir", "client_id"): "fhir_client_id",
     ("fhir", "private_key_path"): "fhir_private_key_path",
+    ("fhir", "key_id"): "fhir_key_id",
 }
 
 

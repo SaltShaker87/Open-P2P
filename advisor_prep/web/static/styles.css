@@ -63,6 +63,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: #ffd666; color: #3d2e00; padding: 3px 8px; border-radius: 4px;
 }
 .mode:empty { display: none; }
+.ai-badge {
+  font-size: 12px; font-weight: 600; text-decoration: none;
+  background: rgba(255, 255, 255, 0.16); color: #e7f0f9; padding: 3px 9px; border-radius: 999px;
+  white-space: nowrap;
+}
+.ai-badge:hover { background: rgba(255, 255, 255, 0.26); color: #fff; }
+.ai-badge.live { background: var(--strong-bg); color: var(--strong-ink); }
+.ai-badge:empty { display: none; }
 .spacer { flex: 1; }
 .who { color: #d7e4f1; font-size: 14px; }
 .topbar .link { color: #fff; }
@@ -99,7 +107,7 @@ button.link { background: none; border: 0; padding: 0; cursor: pointer; text-dec
 button.icon { background: none; border: 0; cursor: pointer; font-size: 18px; color: var(--muted); padding: 4px 8px; }
 
 label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
-input[type=text], input[type=password], input[type=search], input[type=datetime-local], select, textarea {
+input[type=text], input[type=url], input[type=number], input[type=password], input[type=search], input[type=datetime-local], select, textarea {
   width: 100%; border: 1px solid var(--line-strong); border-radius: 6px; padding: 7px 10px; background: #fff;
 }
 textarea { min-height: 80px; resize: vertical; }
@@ -287,7 +295,46 @@ mark { background: #ffe58a; padding: 1px 0; }
 }
 .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
 
+/* ---------- settings */
+.settings-wrap { max-width: 780px; }
+.provider-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.provider-card {
+  display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px 14px; background: #fff;
+  font-weight: 400; margin: 0;
+}
+.provider-card:hover { background: #f7f9fb; }
+.provider-card.on { border-color: var(--brand); background: #eef4fb; box-shadow: inset 0 0 0 1px var(--brand); }
+.provider-card input { margin-top: 3px; flex: none; }
+.provider-title { font-weight: 700; font-size: 14px; color: var(--ink); }
+.provider-desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.inline-field { display: flex; gap: 8px; align-items: center; }
+.inline-field input { flex: 1; }
+.help { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.status-box { margin-top: 12px; padding: 10px 12px; border-radius: 6px; font-size: 14px; border: 1px solid var(--line); }
+.status-box.ok { background: var(--strong-bg); border-color: var(--strong-bar); color: var(--strong-ink); }
+.status-box.err { background: var(--weak-bg); border-color: var(--weak-bar); color: var(--weak-ink); }
+.status-box.info { background: #eef4fb; border-color: var(--focus); color: var(--brand); }
+.privacy-note {
+  background: #f7f9fb; border: 1px solid var(--line); border-radius: 6px;
+  padding: 9px 12px; font-size: 13px; color: var(--muted); margin: 12px 0;
+}
+.warn-banner {
+  background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: var(--radius);
+  padding: 12px 16px; margin-bottom: 14px; font-size: 14px;
+}
+.warn-banner ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.settings-adv { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.settings-adv summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--muted); }
+.settings-adv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.sandbox-picks { margin-bottom: 10px; }
+.cert-box {
+  white-space: pre-wrap; font-family: var(--mono); font-size: 12px; background: #f7f9fb;
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 8px;
+  max-height: 160px; overflow: auto;
+}
+
 @media (max-width: 1000px) {
-  .cols, .cols3, .casehead, .call-layout, .compare, .form-grid { grid-template-columns: 1fr; }
+  .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid { grid-template-columns: 1fr; }
   main { padding: 14px; }
 }

@@ -244,13 +244,30 @@ function renderLogin() {
   });
 }
 
-async function ensureConfig() {
-  if (!state.config) state.config = await api("/api/config");
+async function ensureConfig(force = false) {
+  if (!state.config || force) state.config = await api("/api/config");
   const c = state.config;
   document.getElementById("topbar").hidden = false;
   document.getElementById("who").textContent = c.user.display_name;
   document.getElementById("mode-banner").textContent = c.data_mode === "real" ? "" : "Synthetic data only";
+  const badge = document.getElementById("ai-badge");
+  if (badge) {
+    badge.textContent = c.model_label || (c.extractor === "llm" ? "AI active" : "Offline baseline");
+    badge.classList.toggle("live", c.extractor === "llm");
+  }
   return c;
+}
+
+function extractionErrorsHtml(errors) {
+  if (!errors || !errors.length) return "";
+  return `<section class="warn-banner" data-testid="extraction-errors">
+    <strong>AI note extraction hit an error on ${errors.length} note(s).</strong>
+    Structured records (MAR, flowsheets, labs) were still included.
+    Check <a href="#/settings">Settings</a> and click <em>Re-gather and rebuild</em>.
+    <details style="margin-top:6px"><summary class="small" style="cursor:pointer">Details</summary>
+      <ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
+    </details>
+  </section>`;
 }
 
 function setNav(name) {
@@ -315,16 +332,35 @@ async function renderNew() {
   const common = `
     <div class="field"><label for="nurse">UR nurse's message (verbatim)</label><textarea id="nurse" placeholder="Paste the request from the workqueue"></textarea></div>
     <div class="field"><label for="free">Denial reason, payer's quoted guideline, notes (optional)</label><textarea id="free"></textarea></div>`;
+  const sandboxPicks = (c.sandbox_patients || []).length
+    ? `<div class="sandbox-picks" data-testid="sandbox-picks">
+        <span class="small muted">Epic sandbox fake patients (click to fill):</span>
+        <div class="type-picker">${c.sandbox_patients
+          .map(
+            (p) =>
+              `<button type="button" data-sandbox-pid="${esc(p.id)}" title="${esc(p.note)}">${esc(p.name)}</button>`,
+          )
+          .join("")}</div>
+      </div>`
+    : "";
+  const fhirNotice = c.fhir_configured
+    ? ""
+    : `<div class="warn-banner" style="margin-bottom:12px" data-testid="fhir-unconfigured">
+        <strong>Epic FHIR isn't connected yet.</strong> Paste your Non-Production Client ID in
+        <a href="#/settings">Settings</a> first, then come back here to pull fake patients from Epic.
+      </div>`;
   app.innerHTML = `<div class="pagehead"><h1>New case</h1>
       <span class="sub">The app gathers the chart and builds the brief in the background.</span></div>
     <section class="card">
       <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === active ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
       <form id="new-form">
         <div data-pane="fhir" ${active === "fhir" ? "" : "hidden"}>
+          ${fhirNotice}
           <div class="form-grid">
             <div class="field"><label for="pid">Patient (FHIR id or MRN)</label><input type="text" id="pid"></div>
             <div class="field"><label for="eid">Encounter id (optional)</label><input type="text" id="eid"></div>
           </div>
+          ${sandboxPicks}
           <p class="small muted" style="margin-bottom:12px">Before IT approval this reads only Epic's test environment (fhir.epic.com) with fake patients.</p>
         </div>
         <div data-pane="testset" ${active === "testset" ? "" : "hidden"}>
@@ -356,6 +392,12 @@ async function renderNew() {
       app.querySelectorAll("[data-pane]").forEach((p) => {
         p.hidden = p.dataset.pane !== mode;
       });
+    }),
+  );
+  app.querySelectorAll("[data-sandbox-pid]").forEach((b) =>
+    b.addEventListener("click", () => {
+      document.getElementById("pid").value = b.dataset.sandboxPid;
+      app.querySelectorAll("[data-sandbox-pid]").forEach((x) => x.classList.toggle("on", x === b));
     }),
   );
   document.getElementById("new-form").addEventListener("submit", async (e) => {
@@ -445,6 +487,7 @@ async function renderReview(id) {
   app.innerHTML = `
     <div class="pagehead"><h1>${esc(c.patient_name)}</h1><span class="sub">${esc(c.mrn)} · ${esc(b.payer)}</span>
       <div class="actions">${caseNav(c, "review")}</div></div>
+    ${extractionErrorsHtml(b.extraction_errors)}
     ${changed}
     <div class="casehead">
       <section class="card"><h3>UR nurse's message</h3>
@@ -561,6 +604,7 @@ async function renderCall(id) {
   app.innerHTML = `
     <div class="pagehead"><h1>Peer-to-peer: ${esc(c.patient_name)}</h1><span class="sub">${esc(b.payer)}</span>
       <div class="actions">${caseNav(c, "call")}</div></div>
+    ${extractionErrorsHtml(b.extraction_errors)}
     <section class="opening" data-testid="opening">${p.opening.sentences.map((s) => `<p>${factLink(s.text, s.fact_ids)}</p>`).join("") || "<p class='none'>No opening statement could be built from checked facts.</p>"}</section>
     <div class="call-layout">
       <div class="stack">
@@ -785,6 +829,336 @@ async function renderRecords(tab = "access") {
   app.querySelectorAll("[data-rtab]").forEach((b) => b.addEventListener("click", () => renderRecords(b.dataset.rtab)));
 }
 
+// ------------------------------------------------------------------ screens: settings
+
+async function renderSettings() {
+  await ensureConfig();
+  setNav("settings");
+  const [s, fhir] = await Promise.all([api("/api/settings/model"), api("/api/settings/fhir")]);
+  let selectedMode = s.extractor === "llm" ? s.provider || "custom" : "heuristic";
+  let hasSavedKey = Boolean(s.has_api_key);
+
+  const privacyText = s.local_only_enforced
+    ? "Real-patient mode: only AI servers on the local hospital network are allowed. External addresses are blocked."
+    : "Synthetic mode (fake patients only): any custom endpoint is allowed for testing, including a local server or remote DGX Spark over an SSH tunnel.";
+
+  const providerCards = (s.providers || [])
+    .map(
+      (p) => `<label class="provider-card${p.id === selectedMode ? " on" : ""}" data-provider-card="${esc(p.id)}">
+        <input type="radio" name="m-mode" value="${esc(p.id)}" ${p.id === selectedMode ? "checked" : ""}>
+        <div>
+          <div class="provider-title">${esc(p.label)}</div>
+          <div class="provider-desc">${esc(p.description)}</div>
+        </div>
+      </label>`,
+    )
+    .join("");
+
+  app.innerHTML = `
+    <div class="pagehead">
+      <h1>Settings</h1>
+      <span class="sub">Choose where the AI model runs. Changes take effect right away — no restart needed.</span>
+    </div>
+    <div class="settings-wrap">
+      <form class="card" id="model-form">
+        <h2 style="margin-bottom:4px">AI Model Connection</h2>
+        <p class="small muted" style="margin-bottom:12px">
+          Pick how clinical notes are read. Future provider presets (such as cloud providers for fake-data testing) will appear here too.
+        </p>
+        <div class="provider-options" data-testid="provider-options">${providerCards}</div>
+
+        <div id="endpoint-fields" ${selectedMode === "heuristic" ? "hidden" : ""}>
+          <div class="field">
+            <label for="m-url">Endpoint URL</label>
+            <input type="text" inputmode="url" id="m-url" value="${esc(s.base_url || "")}" placeholder="http://127.0.0.1:8000/v1" autocomplete="off">
+            <div class="help">OpenAI-compatible server address (e.g., <span class="mono">http://127.0.0.1:8000/v1</span> or <span class="mono">http://127.0.0.1:11435/v1</span>). If you leave off <span class="mono">/v1</span>, it is added automatically.</div>
+          </div>
+
+          <div class="field">
+            <label for="m-model">Model name</label>
+            <div class="inline-field">
+              <input type="text" id="m-model" value="${esc(s.model || "")}" placeholder="e.g. nvidia/Nemotron-3.5-Bolt-74B-A9B" autocomplete="off">
+              <button class="btn" type="button" id="load-models">Load models</button>
+            </div>
+            <div id="model-picker-wrap" style="margin-top:8px" hidden>
+              <label for="m-model-pick" class="small muted">Available models from this endpoint</label>
+              <select id="m-model-pick"></select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="m-key">API key (optional)</label>
+            <input type="password" id="m-key" value="" placeholder="${hasSavedKey ? "Saved on server — leave blank to keep" : "Leave blank if your local server does not require a key"}" autocomplete="new-password">
+            <div class="checks" id="clear-key-wrap" style="margin-top:6px" ${hasSavedKey ? "" : "hidden"}>
+              <label><input type="checkbox" id="m-clear-key"> Remove saved API key</label>
+            </div>
+          </div>
+
+          <details class="settings-adv">
+            <summary>Advanced settings (timeout and temperature)</summary>
+            <div class="settings-adv-grid">
+              <div class="field">
+                <label for="m-timeout">Timeout (seconds)</label>
+                <input type="number" id="m-timeout" min="5" max="3600" step="1" value="${esc(s.timeout_seconds)}">
+                <div class="help">How long to wait for a slow local model to read one note.</div>
+              </div>
+              <div class="field">
+                <label for="m-temp">Temperature</label>
+                <input type="number" id="m-temp" min="0" max="2" step="0.1" value="${esc(s.temperature)}">
+                <div class="help">Keep at 0 for consistent, factual extraction.</div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="privacy-note">${esc(privacyText)}</div>
+
+        <div class="row">
+          <button class="btn primary" type="submit" id="save-model">Save settings</button>
+          <button class="btn" type="button" id="test-model" ${selectedMode === "heuristic" ? "hidden" : ""}>Test connection</button>
+        </div>
+        <div class="status-box" id="model-status" data-testid="model-status" hidden></div>
+      </form>
+
+      <form class="card" id="fhir-form" data-testid="fhir-settings">
+        <div class="row" style="margin-bottom:6px">
+          <h2>Epic FHIR Sandbox Connection</h2>
+          <span class="pill ${fhir.configured ? "ready" : ""}" id="fhir-pill">${fhir.configured ? "Ready" : "Not configured"}</span>
+        </div>
+        <p class="small muted" style="margin-bottom:12px">
+          Connects to Epic's public test playground (<span class="mono">fhir.epic.com</span>) so you can pull Epic's fake sandbox patients.
+          When Epic MCP arrives in Q1 2027, this swaps in cleanly behind the same pipeline.
+        </p>
+
+        <div class="field">
+          <label for="f-client-id">Non-Production Client ID</label>
+          <input type="text" id="f-client-id" value="${esc(fhir.client_id || "")}" placeholder="Paste the Non-Production Client ID from fhir.epic.com → Build Apps" autocomplete="off">
+          <div class="help">Found on your app's summary page on <span class="mono">fhir.epic.com</span> after clicking Save &amp; Ready for Sandbox.</div>
+        </div>
+
+        <div class="field">
+          <label for="f-key-path">Private key file (stays on your computer)</label>
+          <input type="text" id="f-key-path" value="${esc(fhir.private_key_path || "")}" placeholder="data/epic_sandbox/privatekey.pem" autocomplete="off">
+          <div class="help" id="fhir-key-note">${
+            fhir.key_exists
+              ? "Private key file found on this computer. Never upload or share this file."
+              : "Key file not found at this path yet."
+          }</div>
+        </div>
+
+        ${
+          fhir.cert_exists
+            ? `<details class="settings-adv" style="margin-bottom:12px">
+                <summary>Public certificate to upload to fhir.epic.com (safe to share with Epic)</summary>
+                <p class="help" style="margin-top:6px">Upload <span class="mono">${esc(fhir.cert_path)}</span> as your Sandbox Public Key on Epic, or copy the text below if Epic asks you to paste it:</p>
+                <pre class="cert-box" id="fhir-cert-pem">${esc(fhir.cert_pem)}</pre>
+                <button class="btn small" type="button" id="copy-cert" style="margin-top:8px">Copy public certificate</button>
+              </details>`
+            : ""
+        }
+
+        <details class="settings-adv">
+          <summary>Advanced Epic URLs</summary>
+          <div class="field" style="margin-top:10px">
+            <label for="f-base-url">FHIR R4 Base URL</label>
+            <input type="text" id="f-base-url" value="${esc(fhir.base_url || "")}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="f-token-url">OAuth 2.0 Token URL</label>
+            <input type="text" id="f-token-url" value="${esc(fhir.token_url || "")}" autocomplete="off">
+          </div>
+        </details>
+
+        <div class="privacy-note">${
+          fhir.sandbox_only
+            ? "Synthetic mode: locked to Epic's public test environment (fhir.epic.com) with fake patients only."
+            : "Real-patient mode: connects to your hospital's approved Epic FHIR endpoint."
+        }</div>
+
+        <div class="row">
+          <button class="btn primary" type="submit" id="save-fhir">Save Epic settings</button>
+          <button class="btn" type="button" id="test-fhir">Test Epic connection</button>
+        </div>
+        <div class="status-box" id="fhir-status" data-testid="fhir-status" hidden></div>
+      </form>
+    </div>`;
+
+  const statusBox = document.getElementById("model-status");
+  const showStatus = (kind, msg) => {
+    statusBox.className = `status-box ${kind}`;
+    statusBox.textContent = msg;
+    statusBox.hidden = false;
+  };
+
+  const populateModels = (models) => {
+    const wrap = document.getElementById("model-picker-wrap");
+    const sel = document.getElementById("m-model-pick");
+    if (!models || !models.length) {
+      wrap.hidden = true;
+      return;
+    }
+    const cur = document.getElementById("m-model").value.trim();
+    sel.innerHTML =
+      `<option value="">Choose a loaded model…</option>` +
+      models.map((m) => `<option value="${esc(m)}" ${m === cur ? "selected" : ""}>${esc(m)}</option>`).join("");
+    wrap.hidden = false;
+    if (!cur && models.length === 1) {
+      document.getElementById("m-model").value = models[0];
+      sel.value = models[0];
+    }
+  };
+
+  document.getElementById("m-model-pick").addEventListener("change", (e) => {
+    if (e.target.value) document.getElementById("m-model").value = e.target.value;
+  });
+
+  const syncModeUI = () => {
+    const isCustom = selectedMode !== "heuristic";
+    document.getElementById("endpoint-fields").hidden = !isCustom;
+    document.getElementById("test-model").hidden = !isCustom;
+    app.querySelectorAll("[data-provider-card]").forEach((card) => {
+      card.classList.toggle("on", card.dataset.providerCard === selectedMode);
+    });
+  };
+
+  app.querySelectorAll("input[name=m-mode]").forEach((radio) => {
+    radio.addEventListener("change", () => {
+      selectedMode = radio.value;
+      syncModeUI();
+      statusBox.hidden = true;
+    });
+  });
+
+  const probePayload = () => {
+    const keyInput = document.getElementById("m-key").value;
+    const clearKey = document.getElementById("m-clear-key").checked;
+    return {
+      base_url: document.getElementById("m-url").value.trim(),
+      model: document.getElementById("m-model").value.trim(),
+      api_key: keyInput || null,
+      clear_api_key: clearKey,
+    };
+  };
+
+  document.getElementById("load-models").addEventListener("click", async () => {
+    showStatus("info", "Checking endpoint for available models…");
+    try {
+      const res = await api("/api/settings/model/models", { method: "POST", body: probePayload() });
+      if (res.base_url) document.getElementById("m-url").value = res.base_url;
+      if (res.ok && res.models.length) {
+        populateModels(res.models);
+        showStatus("ok", `Found ${res.models.length} model(s) on ${res.base_url}. Pick one above or keep your selection.`);
+      } else if (res.ok) {
+        showStatus("info", `Reached ${res.base_url}, but it returned an empty model list. Type the model name manually.`);
+      } else {
+        showStatus("err", res.error || "Could not load models from this endpoint.");
+      }
+    } catch (ex) {
+      showStatus("err", ex.message);
+    }
+  });
+
+  document.getElementById("test-model").addEventListener("click", async () => {
+    showStatus("info", "Sending a quick test message to the AI server…");
+    try {
+      const res = await api("/api/settings/model/test", { method: "POST", body: probePayload() });
+      if (res.base_url) document.getElementById("m-url").value = res.base_url;
+      if (res.models && res.models.length) populateModels(res.models);
+      if (res.model && !document.getElementById("m-model").value.trim()) {
+        document.getElementById("m-model").value = res.model;
+      }
+      showStatus(res.ok ? "ok" : "err", res.message || (res.ok ? "Connected." : "Connection failed."));
+    } catch (ex) {
+      showStatus("err", ex.message);
+    }
+  });
+
+  document.getElementById("model-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const isCustom = selectedMode !== "heuristic";
+    const keyInput = document.getElementById("m-key").value;
+    const clearKey = document.getElementById("m-clear-key").checked;
+    const body = {
+      extractor: isCustom ? "llm" : "heuristic",
+      provider: isCustom ? selectedMode : "custom",
+      base_url: document.getElementById("m-url").value.trim(),
+      model: document.getElementById("m-model").value.trim(),
+      api_key: keyInput || null,
+      clear_api_key: clearKey,
+      timeout_seconds: Number(document.getElementById("m-timeout").value) || 600,
+      temperature: Number(document.getElementById("m-temp").value) || 0,
+    };
+    try {
+      const saved = await api("/api/settings/model", { method: "PUT", body });
+      if (saved.base_url) document.getElementById("m-url").value = saved.base_url;
+      hasSavedKey = Boolean(saved.has_api_key);
+      document.getElementById("m-key").value = "";
+      document.getElementById("m-key").placeholder = hasSavedKey
+        ? "Saved on server — leave blank to keep"
+        : "Leave blank if your local server does not require a key";
+      document.getElementById("m-clear-key").checked = false;
+      document.getElementById("clear-key-wrap").hidden = !hasSavedKey;
+      await ensureConfig(true);
+      const summary =
+        saved.extractor === "llm"
+          ? `Saved. New cases and Rebuild will now use ${saved.model_label} at ${saved.base_url}.`
+          : "Saved. The app is now using the Offline baseline (no AI).";
+      showStatus("ok", summary);
+      toast("Settings saved");
+    } catch (ex) {
+      showStatus("err", ex.message);
+    }
+  });
+
+  const fhirStatus = document.getElementById("fhir-status");
+  const showFhirStatus = (kind, msg) => {
+    fhirStatus.className = `status-box ${kind}`;
+    fhirStatus.textContent = msg;
+    fhirStatus.hidden = false;
+  };
+  const fhirPayload = () => ({
+    client_id: document.getElementById("f-client-id").value.trim(),
+    private_key_path: document.getElementById("f-key-path").value.trim(),
+    base_url: document.getElementById("f-base-url").value.trim(),
+    token_url: document.getElementById("f-token-url").value.trim(),
+  });
+  const copyCert = document.getElementById("copy-cert");
+  if (copyCert) copyCert.addEventListener("click", () => copyText(fhir.cert_pem));
+
+  document.getElementById("test-fhir").addEventListener("click", async () => {
+    showFhirStatus("info", "Signing in to Epic FHIR and checking a fake sandbox patient…");
+    try {
+      const res = await api("/api/settings/fhir/test", { method: "POST", body: fhirPayload() });
+      showFhirStatus(res.ok ? "ok" : "err", res.message || (res.ok ? "Connected." : "Connection failed."));
+    } catch (ex) {
+      showFhirStatus("err", ex.message);
+    }
+  });
+
+  document.getElementById("fhir-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const saved = await api("/api/settings/fhir", { method: "PUT", body: fhirPayload() });
+      const pill = document.getElementById("fhir-pill");
+      pill.textContent = saved.configured ? "Ready" : "Not configured";
+      pill.className = `pill ${saved.configured ? "ready" : ""}`;
+      document.getElementById("fhir-key-note").textContent = saved.key_exists
+        ? "Private key file found on this computer. Never upload or share this file."
+        : "Key file not found at this path yet.";
+      await ensureConfig(true);
+      showFhirStatus(
+        "ok",
+        saved.configured
+          ? "Epic FHIR settings saved. You can test the connection here or pull a fake patient under New case → From Epic (FHIR)."
+          : "Saved. Add your Non-Production Client ID once you register your app on fhir.epic.com.",
+      );
+      toast("Epic settings saved");
+    } catch (ex) {
+      showFhirStatus("err", ex.message);
+    }
+  });
+}
+
 // ------------------------------------------------------------------ router
 
 async function route() {
@@ -796,6 +1170,7 @@ async function route() {
     if (parts[0] === "login") return renderLogin();
     if (parts[0] === "new") return await renderNew();
     if (parts[0] === "records") return await renderRecords();
+    if (parts[0] === "settings") return await renderSettings();
     if (parts[0] === "case" && parts[1]) {
       if (parts[2] === "call") return await renderCall(parts[1]);
       if (parts[2] === "log") return await renderLog(parts[1]);

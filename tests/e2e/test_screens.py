@@ -220,3 +220,106 @@ def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     page.click("text=P2P call screen")
     expect(page.locator("[data-testid=function-panel]")).to_contain_text("two-person assist")
     no_horizontal_scroll(page)
+
+
+def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class FakeLLMHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+        def do_GET(self) -> None:
+            if self.path.endswith("/models"):
+                body = json.dumps({"data": [{"id": "spark/Nemotron-Test"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            req = json.loads(self.rfile.read(length))
+            prompt = req["messages"][-1]["content"]
+            if prompt == "Reply with OK.":
+                content = "OK"
+            else:
+                facts = []
+                if "Unable to wean oxygen" in prompt:
+                    facts = [
+                        {
+                            "category": "IV medication",
+                            "statement": "Furosemide 40 mg IV (BID)",
+                            "quote": (
+                                "Continue furosemide 40 mg IV BID today, potassium 3.2, "
+                                "repleted with potassium chloride 20 mEq IV."
+                            ),
+                            "exact_value": {
+                                "medication": "furosemide",
+                                "dose": "40 mg",
+                                "route": "IV",
+                                "continuous": False,
+                            },
+                        }
+                    ]
+                content = json.dumps({"facts": facts})
+            body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+    llm_srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLLMHandler)
+    port = llm_srv.server_address[1]
+    t = threading.Thread(target=llm_srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        expect(page.locator("[data-testid=ai-badge]")).to_have_text("Offline baseline")
+        page.click("[data-nav=settings]")
+        expect(page.locator("h1")).to_have_text("Settings")
+
+        # Switch to custom endpoint, load models, test connection, save
+        page.click("[data-provider-card=custom]")
+        page.fill("#m-url", f"http://127.0.0.1:{port}")
+        page.fill("#m-model", "")
+        page.click("#load-models")
+        expect(page.locator("[data-testid=model-status]")).to_contain_text("Found 1 model(s)")
+        expect(page.locator("#m-model")).to_have_value("spark/Nemotron-Test")
+
+        page.click("#test-model")
+        expect(page.locator("[data-testid=model-status]")).to_contain_text("Connected in")
+        shot(page, "12_settings")
+        no_horizontal_scroll(page)
+
+        page.click("#save-model")
+        expect(page.locator("[data-testid=model-status]")).to_contain_text("Saved.")
+        expect(page.locator("[data-testid=ai-badge]")).to_have_text("AI: Nemotron-Test")
+
+        # Build a case using the newly saved custom endpoint
+        create_testset_case(page, "c01")
+        expect(page.locator("body")).to_contain_text("by llm:spark/Nemotron-Test")
+
+        # Switch back to offline baseline
+        page.click("[data-nav=settings]")
+        page.click("[data-provider-card=heuristic]")
+        page.click("#save-model")
+        expect(page.locator("[data-testid=ai-badge]")).to_have_text("Offline baseline")
+
+        # Epic FHIR card on Settings + sandbox patient quick-picks on New case
+        expect(page.locator("[data-testid=fhir-settings]")).to_be_visible()
+        page.fill("#f-client-id", "sandbox-test-client-id")
+        page.click("#save-fhir")
+        expect(page.locator("[data-testid=fhir-status]")).to_contain_text("Epic FHIR settings saved")
+        page.click("[data-nav=new]")
+        page.click("[data-tab=fhir]")
+        page.click("[data-sandbox-pid='e0w0LEDCYtfckT6N.CkJKCw3']")
+        expect(page.locator("#pid")).to_have_value("e0w0LEDCYtfckT6N.CkJKCw3")
+        shot(page, "13_new_case_fhir")
+    finally:
+        llm_srv.shutdown()
+        llm_srv.server_close()

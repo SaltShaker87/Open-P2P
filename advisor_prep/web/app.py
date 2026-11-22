@@ -17,7 +17,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from advisor_prep.config import Settings, care_items, load_settings
+from advisor_prep.config import (
+    DEFAULT_SANDBOX_CERT_PATH,
+    DEFAULT_SANDBOX_KEY_PATH,
+    MODEL_PROVIDERS,
+    ROOT,
+    SANDBOX_PATIENTS,
+    VALID_PROVIDERS,
+    Settings,
+    care_items,
+    load_settings,
+)
 from advisor_prep.gather.base import GatherRequest
 from advisor_prep.gather.synthetic import PasteGatherer, TestsetGatherer, list_testset
 from advisor_prep.lenses.comment import decision_options, full_note, pa_comment
@@ -52,7 +62,7 @@ from advisor_prep.rules.engine import RuleEngine
 from advisor_prep.search import search
 from advisor_prep.storage import Store
 from advisor_prep.textutil import find_quote
-from advisor_prep.worker import BriefWorker, make_extractor
+from advisor_prep.worker import BriefWorker, effective_settings, make_extractor
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "ap_session"
@@ -95,6 +105,83 @@ class TextBody(BaseModel):
     text: str = Field(max_length=20000)
 
 
+class ModelSettingsBody(BaseModel):
+    extractor: str  # "heuristic" or "llm"
+    provider: str = "custom"
+    base_url: str = ""
+    model: str = ""
+    api_key: str | None = None
+    clear_api_key: bool = False
+    timeout_seconds: float = Field(default=600.0, ge=5.0, le=3600.0)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+
+
+class ModelProbeBody(BaseModel):
+    base_url: str = ""
+    model: str = ""
+    api_key: str | None = None
+    clear_api_key: bool = False
+    timeout_seconds: float = Field(default=20.0, ge=2.0, le=120.0)
+
+
+class FhirSettingsBody(BaseModel):
+    client_id: str = ""
+    private_key_path: str = ""
+    base_url: str = ""
+    token_url: str = ""
+
+
+def _model_label(cur: Settings) -> str:
+    if cur.extractor != "llm":
+        return "Offline baseline"
+    name = cur.model_name.strip()
+    short = name.rsplit("/", 1)[-1] if name else "no model"
+    if len(short) > 28:
+        short = short[:27] + "…"
+    return f"AI: {short}"
+
+
+def _model_view(cur: Settings) -> dict[str, Any]:
+    return {
+        "extractor": cur.extractor,
+        "provider": cur.model_provider,
+        "base_url": cur.model_base_url,
+        "model": cur.model_name,
+        "has_api_key": bool(cur.model_api_key),
+        "timeout_seconds": cur.model_timeout,
+        "temperature": cur.model_temperature,
+        "model_label": _model_label(cur),
+        "data_mode": cur.data_mode,
+        "local_only_enforced": not cur.synthetic_only,
+        "providers": MODEL_PROVIDERS,
+    }
+
+
+def _fhir_view(cur: Settings) -> dict[str, Any]:
+    default_key = ROOT / DEFAULT_SANDBOX_KEY_PATH
+    key_path_str = cur.fhir_private_key_path.strip() or (DEFAULT_SANDBOX_KEY_PATH if default_key.exists() else "")
+    resolved_key = (
+        (Path(key_path_str) if Path(key_path_str).is_absolute() else (ROOT / key_path_str)) if key_path_str else None
+    )
+    key_exists = bool(resolved_key and resolved_key.exists())
+    cert_path = ROOT / DEFAULT_SANDBOX_CERT_PATH
+    cert_exists = cert_path.exists()
+    cert_pem = cert_path.read_text().strip() if cert_exists else ""
+    return {
+        "base_url": cur.fhir_base_url,
+        "token_url": cur.fhir_token_url,
+        "client_id": cur.fhir_client_id,
+        "private_key_path": key_path_str,
+        "key_exists": key_exists,
+        "cert_path": str(cert_path),
+        "cert_exists": cert_exists,
+        "cert_pem": cert_pem,
+        "configured": bool(cur.fhir_client_id.strip() and key_exists),
+        "sandbox_only": cur.synthetic_only,
+        "sandbox_patients": SANDBOX_PATIENTS if cur.synthetic_only else [],
+    }
+
+
 def _dt(s: str) -> datetime | None:
     return datetime.fromisoformat(s.replace("T", " ")) if s.strip() else None
 
@@ -105,10 +192,24 @@ def create_app(
     extractor_factory: Callable[[], Extractor] | None = None,
     sync_build: bool = False,
     start_background: bool = True,
+    llm_transport: Any = None,
+    fhir_transport: Any = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     store = store or Store(settings.resolved_db_path())
-    factory = extractor_factory or (lambda: make_extractor(settings))
+
+    def current_settings() -> Settings:
+        return effective_settings(settings, store)
+
+    def default_extractor() -> Extractor:
+        cur = current_settings()
+        if cur.extractor == "llm" and llm_transport is not None:
+            from advisor_prep.extract.llm import LLMClient, LLMExtractor
+
+            return LLMExtractor(LLMClient(cur, transport=llm_transport))
+        return make_extractor(cur)
+
+    factory = extractor_factory or default_extractor
     worker = BriefWorker(store, settings, factory, sync=sync_build)
     engine = RuleEngine()
 
@@ -187,12 +288,19 @@ def create_app(
 
     @app.get("/api/config")
     def config(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        cur = current_settings()
         dev = settings.dev_inputs and settings.synthetic_only
+        fhir_info = _fhir_view(cur)
         return {
             "user": u,
             "data_mode": settings.data_mode,
             "dev_inputs": dev,
-            "extractor": settings.extractor,
+            "extractor": cur.extractor,
+            "model_provider": cur.model_provider,
+            "model_name": cur.model_name,
+            "model_label": _model_label(cur),
+            "fhir_configured": fhir_info["configured"],
+            "sandbox_patients": SANDBOX_PATIENTS if settings.synthetic_only else [],
             "decisions": decision_options(),
             "request_types": [{"value": t.value, "label": lbl} for t, lbl in REQUEST_TYPE_LABELS.items()],
             "argument_picks": ARGUMENT_PICKS,
@@ -200,6 +308,176 @@ def create_app(
             "excel_columns": EXCEL_COLUMNS,
             "testset": list_testset() if dev else [],
         }
+
+    # ------------------------------------------------------------ settings
+
+    def _probe_settings(body: ModelProbeBody) -> Settings:
+        from advisor_prep.extract.llm import normalize_base_url
+
+        cur = current_settings()
+        raw_url = body.base_url.strip() or cur.model_base_url
+        try:
+            url = normalize_base_url(raw_url)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        if body.clear_api_key:
+            key = ""
+        elif body.api_key is not None and body.api_key != "":
+            key = body.api_key
+        else:
+            key = cur.model_api_key
+        return cur.with_model_overrides(
+            {
+                "extractor": "llm",
+                "base_url": url,
+                "model": body.model.strip() if body.model.strip() else cur.model_name,
+                "api_key": key,
+                "timeout_seconds": body.timeout_seconds,
+            }
+        )
+
+    @app.get("/api/settings/model")
+    def get_model_settings(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        return _model_view(current_settings())
+
+    @app.put("/api/settings/model")
+    def save_model_settings(body: ModelSettingsBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.extract.llm import is_local_endpoint, normalize_base_url
+
+        if body.extractor not in ("heuristic", "llm"):
+            raise HTTPException(422, "Extractor must be 'heuristic' or 'llm'.")
+        if body.provider not in VALID_PROVIDERS:
+            raise HTTPException(422, f"Unknown provider '{body.provider}'.")
+        cur = current_settings()
+        base_url = cur.model_base_url
+        if body.base_url.strip():
+            try:
+                base_url = normalize_base_url(body.base_url)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
+        elif body.extractor == "llm":
+            try:
+                base_url = normalize_base_url(base_url)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
+        model_name = body.model.strip()
+        if body.extractor == "llm":
+            if not settings.synthetic_only and not is_local_endpoint(base_url):
+                raise HTTPException(
+                    403,
+                    f"Real-data mode only allows AI servers on the local network (blocked {base_url}).",
+                )
+            if not model_name:
+                raise HTTPException(422, "Enter a model name (or click Load models) before saving.")
+        if body.clear_api_key:
+            api_key = ""
+        elif body.api_key is not None and body.api_key != "":
+            api_key = body.api_key
+        else:
+            api_key = cur.model_api_key
+        saved = {
+            "extractor": body.extractor,
+            "provider": body.provider,
+            "base_url": base_url,
+            "model": model_name,
+            "api_key": api_key,
+            "timeout_seconds": body.timeout_seconds,
+            "temperature": body.temperature,
+        }
+        store.set_setting("model", saved, username=u["username"])
+        suffix = f": {model_name}" if body.extractor == "llm" else ""
+        store.log_access(u["username"], None, f"update model settings ({body.extractor}{suffix})")
+        return _model_view(current_settings())
+
+    @app.post("/api/settings/model/models")
+    def list_endpoint_models(body: ModelProbeBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.extract.llm import LLMClient, LocalOnlyError, _friendly_http_error
+
+        del u
+        probe = _probe_settings(body)
+        try:
+            client = LLMClient(probe, transport=llm_transport)
+            models = client.list_models(timeout=min(body.timeout_seconds, 15.0))
+            return {"ok": True, "base_url": client.base_url, "models": models}
+        except LocalOnlyError as e:
+            raise HTTPException(403, str(e)) from e
+        except Exception as e:
+            return {
+                "ok": False,
+                "base_url": probe.model_base_url,
+                "models": [],
+                "error": _friendly_http_error(e, probe.model_base_url),
+            }
+
+    @app.post("/api/settings/model/test")
+    def test_endpoint_model(body: ModelProbeBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.extract.llm import LLMClient, LocalOnlyError
+
+        del u
+        probe = _probe_settings(body)
+        try:
+            client = LLMClient(probe, transport=llm_transport)
+        except LocalOnlyError as e:
+            raise HTTPException(403, str(e)) from e
+        return client.test_connection(timeout=body.timeout_seconds)
+
+    def _fhir_candidate(body: FhirSettingsBody) -> Settings:
+        from advisor_prep.gather.fhir import SANDBOX_PREFIX
+
+        cur = current_settings()
+        base_url = (
+            body.base_url.strip() or cur.fhir_base_url or "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"
+        )
+        token_url = (
+            body.token_url.strip() or cur.fhir_token_url or "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/token"
+        )
+        if settings.synthetic_only and (
+            not base_url.startswith(SANDBOX_PREFIX) or not token_url.startswith(SANDBOX_PREFIX)
+        ):
+            raise HTTPException(403, "Before IT approval only Epic's test environment (fhir.epic.com) is allowed.")
+        key_path = body.private_key_path.strip() or cur.fhir_private_key_path.strip()
+        if not key_path and (ROOT / DEFAULT_SANDBOX_KEY_PATH).exists():
+            key_path = DEFAULT_SANDBOX_KEY_PATH
+        return cur.with_fhir_overrides(
+            {
+                "base_url": base_url,
+                "token_url": token_url,
+                "client_id": body.client_id.strip(),
+                "private_key_path": key_path,
+            }
+        )
+
+    @app.get("/api/settings/fhir")
+    def get_fhir_settings(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        del u
+        return _fhir_view(current_settings())
+
+    @app.put("/api/settings/fhir")
+    def save_fhir_settings(body: FhirSettingsBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        cand = _fhir_candidate(body)
+        saved = {
+            "base_url": cand.fhir_base_url,
+            "token_url": cand.fhir_token_url,
+            "client_id": cand.fhir_client_id,
+            "private_key_path": cand.fhir_private_key_path,
+        }
+        store.set_setting("fhir", saved, username=u["username"])
+        store.log_access(u["username"], None, "update Epic FHIR settings")
+        return _fhir_view(current_settings())
+
+    @app.post("/api/settings/fhir/test")
+    def test_fhir_connection(body: FhirSettingsBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.gather.fhir import EpicFhirGatherer, FhirError
+
+        del u
+        cand = _fhir_candidate(body)
+        try:
+            gatherer = EpicFhirGatherer(cand, transport=fhir_transport)
+        except FhirError as e:
+            raise HTTPException(403, str(e)) from e
+        sample = SANDBOX_PATIENTS[0]["id"] if settings.synthetic_only else None
+        return gatherer.test_connection(sample_patient_id=sample)
 
     # ------------------------------------------------------------ queue
 
@@ -248,9 +526,12 @@ def create_app(
                 )
                 bundle = g.gather(req)
             elif body.source == "fhir":
-                from advisor_prep.gather.fhir import EpicFhirGatherer
+                from advisor_prep.gather.fhir import EpicFhirGatherer, FhirError
 
-                bundle = EpicFhirGatherer(settings).gather(req)
+                try:
+                    bundle = EpicFhirGatherer(current_settings(), transport=fhir_transport).gather(req)
+                except FhirError as e:
+                    raise HTTPException(422, str(e)) from e
             else:
                 raise HTTPException(422, f"Unknown source {body.source}")
         except (KeyError, ValueError) as e:
@@ -416,6 +697,7 @@ def create_app(
 
         _, _, brief = load(case_id)
         brief = need_brief(brief)
+        cur = current_settings()
         store.log_access(u["username"], case_id, "ask AI")
         facts_text = "\n".join(
             f"Day {f.hospital_day} {f.datetime:%m/%d %H:%M} [{f.category.value}] {f.statement} "
@@ -423,12 +705,12 @@ def create_app(
             for f in brief.visible_facts()
         )
         try:
-            client = LLMClient(settings)
+            client = LLMClient(cur, transport=llm_transport)
             answer = ask_question(client, body.text, facts_text)
         except LocalOnlyError as e:
             raise HTTPException(403, str(e)) from e
         except Exception as e:
-            raise HTTPException(503, f"Model not reachable at {settings.model_base_url}: {type(e).__name__}") from e
+            raise HTTPException(503, f"Model not reachable at {cur.model_base_url}: {type(e).__name__}") from e
         problems = engine.check_free_text(answer, brief.context())
         return {"answer": answer, "unchecked": True, "rule_flags": [p.model_dump() for p in problems]}
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -20,9 +21,33 @@ from advisor_prep.models import Category, ChartBundle, Document, RawFact, Source
 
 log = logging.getLogger(__name__)
 
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+
 
 class LocalOnlyError(RuntimeError):
     pass
+
+
+def normalize_base_url(url: str) -> str:
+    """Clean up a user-entered OpenAI-compatible base URL.
+
+    Accepts bare host:port (adds /v1) as well as full /v1 or /v1/chat/completions URLs.
+    """
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError("Endpoint URL is required.")
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Endpoint URL must start with http:// or https:// and include a host.")
+    cleaned = raw.rstrip("/")
+    for suffix in ("/chat/completions", "/models"):
+        if cleaned.endswith(suffix):
+            cleaned = cleaned[: -len(suffix)].rstrip("/")
+            parsed = urlparse(cleaned)
+    if not parsed.path or parsed.path == "/":
+        cleaned = f"{cleaned}/v1"
+    return cleaned
 
 
 def is_local_endpoint(url: str) -> bool:
@@ -36,15 +61,50 @@ def is_local_endpoint(url: str) -> bool:
     return ip.is_loopback or ip.is_private
 
 
+def _extract_content(payload: dict[str, Any]) -> str:
+    msg = payload["choices"][0]["message"]
+    content = msg.get("content")
+    if isinstance(content, list):
+        parts = [p.get("text", "") for p in content if isinstance(p, dict) and p.get("text")]
+        return "\n".join(parts)
+    return str(content or "")
+
+
+def _friendly_http_error(exc: Exception, base_url: str, model: str = "") -> str:
+    if isinstance(exc, httpx.ConnectError):
+        return f"Could not reach {base_url}. Make sure the AI server (or SSH tunnel) is running."
+    if isinstance(exc, httpx.TimeoutException):
+        return f"Timed out waiting for {base_url}. The model may still be loading or busy."
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        detail = ""
+        try:
+            body = exc.response.json()
+            err = body.get("error")
+            if isinstance(err, dict):
+                detail = str(err.get("message") or "")
+            elif isinstance(err, str):
+                detail = err
+        except ValueError:
+            detail = exc.response.text.strip()[:160]
+        if code in (401, 403):
+            return "The AI server rejected the API key (unauthorized). Check your API key in Settings."
+        if code == 404 and model:
+            return f"Model '{model}' was not found on {base_url}. Try clicking Load models to pick an available model."
+        return f"AI server returned HTTP {code}" + (f": {detail}" if detail else ".")
+    return f"{type(exc).__name__}: {exc}"
+
+
 class LLMClient:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
         self.s = settings
-        if not settings.synthetic_only and not is_local_endpoint(settings.model_base_url):
+        self.base_url = normalize_base_url(settings.model_base_url)
+        if not settings.synthetic_only and not is_local_endpoint(self.base_url):
             # Spec 14: real data only ever goes to the local model.
-            raise LocalOnlyError(f"Real-data mode refuses non-local model endpoint {settings.model_base_url}")
+            raise LocalOnlyError(f"Real-data mode refuses non-local model endpoint {self.base_url}")
         headers = {"Authorization": f"Bearer {settings.model_api_key}"} if settings.model_api_key else {}
         self.http = httpx.Client(
-            base_url=settings.model_base_url.rstrip("/"),
+            base_url=self.base_url,
             headers=headers,
             timeout=settings.model_timeout,
             transport=transport,
@@ -52,27 +112,134 @@ class LLMClient:
 
     @property
     def model(self) -> str:
-        return self.s.model_name
+        return self.s.model_name.strip()
 
-    def chat(self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None, max_tokens: int = 8000) -> str:
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any] | None = None,
+        max_tokens: int = 8000,
+        timeout: float | None = None,
+    ) -> str:
         body: dict[str, Any] = {
-            "model": self.s.model_name,
+            "model": self.model,
             "messages": messages,
             "temperature": self.s.model_temperature,
             "max_tokens": max_tokens,
         }
+        req_kwargs: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         if schema:
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "facts", "schema": schema, "strict": True},
             }
-        r = self.http.post("/chat/completions", json=body)
-        if r.status_code == 400 and schema:
-            # Some runtimes only support json_object.
+        r = self.http.post("/chat/completions", json=body, **req_kwargs)
+        if r.status_code in (400, 422) and schema:
+            # Some local runtimes only support json_object.
             body["response_format"] = {"type": "json_object"}
-            r = self.http.post("/chat/completions", json=body)
+            r = self.http.post("/chat/completions", json=body, **req_kwargs)
+            if r.status_code in (400, 422):
+                # Some runtimes reject response_format altogether; the system prompt still asks for JSON.
+                body.pop("response_format", None)
+                r = self.http.post("/chat/completions", json=body, **req_kwargs)
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"] or ""
+        return _extract_content(r.json())
+
+    def list_models(self, timeout: float = 15.0) -> list[str]:
+        r = self.http.get("/models", timeout=timeout)
+        r.raise_for_status()
+        payload = r.json()
+        raw_items: list[Any] = []
+        if isinstance(payload, dict):
+            if isinstance(payload.get("data"), list):
+                raw_items = payload["data"]
+            elif isinstance(payload.get("models"), list):
+                raw_items = payload["models"]
+        elif isinstance(payload, list):
+            raw_items = payload
+        names: list[str] = []
+        for item in raw_items:
+            if isinstance(item, str) and item.strip():
+                names.append(item.strip())
+            elif isinstance(item, dict):
+                mid = item.get("id") or item.get("name") or item.get("model")
+                if mid:
+                    names.append(str(mid).strip())
+        return sorted(set(names))
+
+    def test_connection(self, timeout: float = 20.0) -> dict[str, Any]:
+        t0 = time.monotonic()
+        models: list[str] = []
+        try:
+            models = self.list_models(timeout=min(timeout, 10.0))
+        except (httpx.ConnectError, httpx.TimeoutException) as e:
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - t0) * 1000),
+                "base_url": self.base_url,
+                "model": self.model,
+                "models": [],
+                "message": _friendly_http_error(e, self.base_url, self.model),
+            }
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (401, 403):
+                return {
+                    "ok": False,
+                    "latency_ms": round((time.monotonic() - t0) * 1000),
+                    "base_url": self.base_url,
+                    "model": self.model,
+                    "models": [],
+                    "message": _friendly_http_error(e, self.base_url, self.model),
+                }
+            # Some custom servers do not implement GET /models; continue to chat probe.
+        except ValueError:
+            pass
+
+        probe_model = self.model or (models[0] if models else "")
+        if not probe_model:
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - t0) * 1000),
+                "base_url": self.base_url,
+                "model": "",
+                "models": models,
+                "message": "Server was reached, but no model name was given and none were listed.",
+            }
+
+        t_chat = time.monotonic()
+        try:
+            body = {
+                "model": probe_model,
+                "messages": [{"role": "user", "content": "Reply with OK."}],
+                "temperature": 0.0,
+                "max_tokens": 16,
+            }
+            r = self.http.post("/chat/completions", json=body, timeout=timeout)
+            r.raise_for_status()
+            _extract_content(r.json())
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            msg = _friendly_http_error(e, self.base_url, probe_model)
+            if models and probe_model not in models:
+                preview = ", ".join(models[:5])
+                msg = f"Endpoint reached, but model '{probe_model}' did not respond. Available: {preview}"
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - t_chat) * 1000),
+                "base_url": self.base_url,
+                "model": probe_model,
+                "models": models,
+                "message": msg,
+            }
+
+        elapsed_ms = round((time.monotonic() - t_chat) * 1000)
+        return {
+            "ok": True,
+            "latency_ms": elapsed_ms,
+            "base_url": self.base_url,
+            "model": probe_model,
+            "models": models,
+            "message": f"Connected in {elapsed_ms} ms — model '{probe_model}' responded.",
+        }
 
 
 EXACT_VALUE_KEYS = {
@@ -162,13 +329,22 @@ def _doc_prompt(doc: Document) -> str:
 
 
 def _parse(content: str) -> list[dict[str, Any]]:
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.strip("`").split("\n", 1)[-1]
-    start, end = content.find("{"), content.rfind("}")
-    data = json.loads(content[start : end + 1])
-    facts = data.get("facts", [])
-    return facts if isinstance(facts, list) else []
+    cleaned = _THINK_RE.sub("", content or "").strip()
+    m = _FENCE_RE.search(cleaned)
+    if m:
+        cleaned = m.group(1).strip()
+    obj_start, obj_end = cleaned.find("{"), cleaned.rfind("}")
+    arr_start, arr_end = cleaned.find("["), cleaned.rfind("]")
+    if obj_start != -1 and (arr_start == -1 or obj_start < arr_start) and obj_end > obj_start:
+        data = json.loads(cleaned[obj_start : obj_end + 1])
+        if isinstance(data, dict):
+            facts = data.get("facts", [])
+            return [f for f in facts if isinstance(f, dict)] if isinstance(facts, list) else []
+    if arr_start != -1 and arr_end > arr_start:
+        data = json.loads(cleaned[arr_start : arr_end + 1])
+        if isinstance(data, list):
+            return [f for f in data if isinstance(f, dict)]
+    raise ValueError("Model response did not contain valid JSON facts")
 
 
 class LLMExtractor:
@@ -179,6 +355,9 @@ class LLMExtractor:
         self.seconds = 0.0
 
     def extract(self, bundle: ChartBundle) -> list[RawFact]:
+        if not self.client.model:
+            self.errors.append("No model name is configured in Settings.")
+            return []
         out: list[RawFact] = []
         for doc in bundle.documents:
             out.extend(self.extract_document(doc))
@@ -194,9 +373,14 @@ class LLMExtractor:
                 schema=FACT_SCHEMA,
             )
             items = _parse(content)
-        except (httpx.HTTPError, ValueError, KeyError) as e:
-            self.errors.append(f"{doc.doc_id}: {e}")
-            log.warning("extraction failed for %s: %s", doc.doc_id, e)
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
+            msg = (
+                _friendly_http_error(e, self.client.base_url, self.client.model)
+                if isinstance(e, httpx.HTTPError)
+                else str(e)
+            )
+            self.errors.append(f"{doc.doc_type} ({doc.doc_id}): {msg}")
+            log.warning("extraction failed for %s: %s", doc.doc_id, msg)
             return []
         finally:
             self.seconds += time.monotonic() - t0

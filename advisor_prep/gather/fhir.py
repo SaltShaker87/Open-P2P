@@ -15,7 +15,6 @@ import re
 import time
 import uuid
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -282,7 +281,10 @@ class EpicFhirGatherer:
     name = "fhir"
 
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
-        if settings.synthetic_only and not settings.fhir_base_url.startswith(SANDBOX_PREFIX):
+        if settings.synthetic_only and (
+            not settings.fhir_base_url.startswith(SANDBOX_PREFIX)
+            or (settings.fhir_token_url and not settings.fhir_token_url.startswith(SANDBOX_PREFIX))
+        ):
             raise FhirError("Before IT approval only Epic's test environment (fhir.epic.com) is allowed")
         self.s = settings
         self.http = httpx.Client(timeout=60, transport=transport)
@@ -294,36 +296,89 @@ class EpicFhirGatherer:
     def _assertion(self) -> str:
         import jwt  # pyjwt
 
-        key = Path(self.s.fhir_private_key_path).read_text()
+        client_id = self.s.fhir_client_id.strip()
+        if not client_id:
+            raise FhirError("Epic Client ID is not configured yet. Add your Non-Production Client ID in Settings.")
+        key_path = self.s.resolved_fhir_key_path()
+        if key_path is None:
+            raise FhirError("Epic private key file is not configured in Settings.")
+        if not key_path.exists():
+            raise FhirError(f"Epic private key file was not found at {key_path}.")
+        key = key_path.read_text()
         now = int(time.time())
         claims = {
-            "iss": self.s.fhir_client_id,
-            "sub": self.s.fhir_client_id,
+            "iss": client_id,
+            "sub": client_id,
             "aud": self.s.fhir_token_url,
             "jti": uuid.uuid4().hex,
             "iat": now,
             "nbf": now,
             "exp": now + 240,
         }
-        return jwt.encode(claims, key, algorithm="RS384")
+        headers = {"kid": self.s.fhir_key_id.strip()} if self.s.fhir_key_id.strip() else None
+        return jwt.encode(claims, key, algorithm="RS384", headers=headers)
 
     def token(self) -> str:
         if self._token and time.time() < self._token_exp - 30:
             return self._token
-        r = self.http.post(
-            self.s.fhir_token_url,
-            data={
-                "grant_type": "client_credentials",
-                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-                "client_assertion": self._assertion(),
-            },
-        )
+        try:
+            r = self.http.post(
+                self.s.fhir_token_url,
+                data={
+                    "grant_type": "client_credentials",
+                    "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                    "client_assertion": self._assertion(),
+                },
+            )
+        except httpx.HTTPError as e:
+            raise FhirError(f"Could not reach Epic token server ({type(e).__name__}).") from e
         if r.status_code != 200:
-            raise FhirError(f"Token request failed: {r.status_code}")
+            hint = ""
+            if r.status_code in (400, 401):
+                hint = (
+                    " Check that your Non-Production Client ID and uploaded public key match. "
+                    "If you just created the app on fhir.epic.com, wait 30–60 minutes for Epic to activate it."
+                )
+            raise FhirError(f"Epic login failed (HTTP {r.status_code}).{hint}")
         data = r.json()
         self._token = str(data["access_token"])
         self._token_exp = time.time() + float(data.get("expires_in", 300))
         return self._token
+
+    def test_connection(self, sample_patient_id: str | None = "e0w0LEDCYtfckT6N.CkJKCw3") -> dict[str, Any]:
+        """Verify JWT sign-in with Epic and optionally read one fake sandbox patient."""
+        t0 = time.monotonic()
+        try:
+            self.token()
+            patient_name = ""
+            if sample_patient_id:
+                p = map_patient(self._get(f"Patient/{sample_patient_id}").json())
+                patient_name = p.name
+        except FhirError as e:
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - t0) * 1000),
+                "base_url": self.s.fhir_base_url,
+                "patient_name": "",
+                "message": str(e),
+            }
+        except (httpx.HTTPError, ValueError) as e:
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - t0) * 1000),
+                "base_url": self.s.fhir_base_url,
+                "patient_name": "",
+                "message": f"Epic request failed ({type(e).__name__}): {e}",
+            }
+        elapsed = round((time.monotonic() - t0) * 1000)
+        extra = f" Loaded sandbox patient {patient_name}." if patient_name else ""
+        return {
+            "ok": True,
+            "latency_ms": elapsed,
+            "base_url": self.s.fhir_base_url,
+            "patient_name": patient_name,
+            "message": f"Connected to Epic FHIR in {elapsed} ms.{extra}",
+        }
 
     def _get(
         self, path: str, params: dict[str, str] | None = None, accept: str = "application/fhir+json"

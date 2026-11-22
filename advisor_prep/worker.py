@@ -53,6 +53,10 @@ class _RecordingExtractor:
         return self.raws
 
 
+def effective_settings(base: Settings, store: Store) -> Settings:
+    return base.with_model_overrides(store.get_setting("model")).with_fhir_overrides(store.get_setting("fhir"))
+
+
 def build_case(
     store: Store,
     settings: Settings,
@@ -65,6 +69,7 @@ def build_case(
         return None
     store.update_case(case_id, status="building", error=None)
     try:
+        current = effective_settings(settings, store)
         bundle = ChartBundle.model_validate_json(row["bundle_json"])
         cached = row.get("raw_facts_json")
         if reuse_extraction and cached:
@@ -74,7 +79,7 @@ def build_case(
         else:
             recorder = _RecordingExtractor(extractor_factory())
             ext = recorder
-        brief = build_brief(bundle, ext, RequestType(row["request_type"]), settings)
+        brief = build_brief(bundle, ext, RequestType(row["request_type"]), current)
         fields: dict[str, object] = {
             "status": "ready",
             "brief_json": brief.model_dump_json(),

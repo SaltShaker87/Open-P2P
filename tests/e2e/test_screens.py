@@ -319,6 +319,12 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         page.click("[data-tab=fhir]")
         page.click("[data-sandbox-pid='e0w0LEDCYtfckT6N.CkJKCw3']")
         expect(page.locator("#pid")).to_have_value("e0w0LEDCYtfckT6N.CkJKCw3")
+        # Submitting with no Patient ID shows the backup error box and re-enables the button
+        page.fill("#pid", "")
+        page.click("#new-submit")
+        expect(page.locator("[data-testid=new-err]")).to_be_visible()
+        expect(page.locator("#new-submit")).to_be_enabled()
+        page.click("[data-sandbox-pid='e0w0LEDCYtfckT6N.CkJKCw3']")
         shot(page, "13_new_case_fhir")
     finally:
         llm_srv.shutdown()

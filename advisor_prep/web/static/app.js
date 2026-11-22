@@ -380,8 +380,14 @@ async function renderNew() {
             <textarea id="notes" style="min-height:180px" placeholder="=== Progress note | Ana Lee, MD | 2025-01-07 09:00 ===&#10;note text…"></textarea></div>
         </div>
         ${common}
-        <button class="btn primary" type="submit">Create case and build brief</button>
-        <p class="err" id="new-err" hidden></p>
+        <div class="row">
+          <button class="btn primary" type="submit" id="new-submit">Create case and build brief</button>
+          <span class="loading-inline" id="new-loading" data-testid="new-loading" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="new-loading-text">Loading…</span>
+          </span>
+        </div>
+        <div class="status-box err" id="new-err" data-testid="new-err" role="alert" hidden></div>
       </form>
     </section>`;
   let mode = active;
@@ -413,13 +419,32 @@ async function renderNew() {
       });
     }
     const err = document.getElementById("new-err");
+    const submitBtn = document.getElementById("new-submit");
+    const loading = document.getElementById("new-loading");
+    const loadingText = document.getElementById("new-loading-text");
     err.hidden = true;
+    if (mode === "fhir" && !body.patient_id.trim()) {
+      err.textContent = "Enter a Patient FHIR ID (or click one of the fake patients above) first.";
+      err.hidden = false;
+      return;
+    }
+    submitBtn.disabled = true;
+    loadingText.textContent =
+      mode === "fhir" ? "Pulling chart from Epic FHIR… this can take several seconds." : "Creating case…";
+    loading.hidden = false;
     try {
       const res = await api("/api/cases", { method: "POST", body });
       location.hash = `#/case/${res.id}`;
     } catch (ex) {
-      err.textContent = ex.message;
+      const fallback =
+        ex instanceof TypeError
+          ? "Could not reach the Advisor Prep server. Make sure the app is still running and try again."
+          : "Could not load the chart. Please check your settings and try again.";
+      err.textContent = (ex && ex.message && !(ex instanceof TypeError)) ? ex.message : fallback;
       err.hidden = false;
+    } finally {
+      submitBtn.disabled = false;
+      loading.hidden = true;
     }
   });
 }
@@ -438,7 +463,7 @@ function notReady(c, hash) {
     c.status === "error"
       ? `<p class="err">The brief could not be built: ${esc(c.error)}</p>
          <button class="btn" type="button" id="retry">Try again</button>`
-      : `<p>Gathering facts, checking rules and building the brief…</p>`;
+      : `<div class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>Gathering facts, checking rules and building the brief…</span></div>`;
   app.innerHTML = `<div class="pagehead"><h1>${esc(c.patient_name)}</h1><span class="sub">${esc(c.mrn)}</span>
       ${statusPill(c.status)}</div><section class="card">${msg}</section>`;
   const retry = document.getElementById("retry");
@@ -984,9 +1009,11 @@ async function renderSettings() {
     </div>`;
 
   const statusBox = document.getElementById("model-status");
-  const showStatus = (kind, msg) => {
+  const showStatus = (kind, msg, busy = false) => {
     statusBox.className = `status-box ${kind}`;
-    statusBox.textContent = msg;
+    statusBox.innerHTML = busy
+      ? `<span class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span>`
+      : esc(msg);
     statusBox.hidden = false;
   };
 
@@ -1040,8 +1067,10 @@ async function renderSettings() {
     };
   };
 
-  document.getElementById("load-models").addEventListener("click", async () => {
-    showStatus("info", "Checking endpoint for available models…");
+  const loadBtn = document.getElementById("load-models");
+  loadBtn.addEventListener("click", async () => {
+    loadBtn.disabled = true;
+    showStatus("info", "Checking endpoint for available models…", true);
     try {
       const res = await api("/api/settings/model/models", { method: "POST", body: probePayload() });
       if (res.base_url) document.getElementById("m-url").value = res.base_url;
@@ -1054,12 +1083,16 @@ async function renderSettings() {
         showStatus("err", res.error || "Could not load models from this endpoint.");
       }
     } catch (ex) {
-      showStatus("err", ex.message);
+      showStatus("err", (ex && ex.message) || "Could not load models from this endpoint.");
+    } finally {
+      loadBtn.disabled = false;
     }
   });
 
-  document.getElementById("test-model").addEventListener("click", async () => {
-    showStatus("info", "Sending a quick test message to the AI server…");
+  const testModelBtn = document.getElementById("test-model");
+  testModelBtn.addEventListener("click", async () => {
+    testModelBtn.disabled = true;
+    showStatus("info", "Sending a quick test message to the AI server…", true);
     try {
       const res = await api("/api/settings/model/test", { method: "POST", body: probePayload() });
       if (res.base_url) document.getElementById("m-url").value = res.base_url;
@@ -1069,7 +1102,9 @@ async function renderSettings() {
       }
       showStatus(res.ok ? "ok" : "err", res.message || (res.ok ? "Connected." : "Connection failed."));
     } catch (ex) {
-      showStatus("err", ex.message);
+      showStatus("err", (ex && ex.message) || "Connection test failed. Please try again.");
+    } finally {
+      testModelBtn.disabled = false;
     }
   });
 
@@ -1111,9 +1146,11 @@ async function renderSettings() {
   });
 
   const fhirStatus = document.getElementById("fhir-status");
-  const showFhirStatus = (kind, msg) => {
+  const showFhirStatus = (kind, msg, busy = false) => {
     fhirStatus.className = `status-box ${kind}`;
-    fhirStatus.textContent = msg;
+    fhirStatus.innerHTML = busy
+      ? `<span class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span>`
+      : esc(msg);
     fhirStatus.hidden = false;
   };
   const fhirPayload = () => ({
@@ -1125,13 +1162,17 @@ async function renderSettings() {
   const copyCert = document.getElementById("copy-cert");
   if (copyCert) copyCert.addEventListener("click", () => copyText(fhir.cert_pem));
 
-  document.getElementById("test-fhir").addEventListener("click", async () => {
-    showFhirStatus("info", "Signing in to Epic FHIR and checking a fake sandbox patient…");
+  const testFhirBtn = document.getElementById("test-fhir");
+  testFhirBtn.addEventListener("click", async () => {
+    testFhirBtn.disabled = true;
+    showFhirStatus("info", "Signing in to Epic FHIR and checking a fake sandbox patient…", true);
     try {
       const res = await api("/api/settings/fhir/test", { method: "POST", body: fhirPayload() });
       showFhirStatus(res.ok ? "ok" : "err", res.message || (res.ok ? "Connected." : "Connection failed."));
     } catch (ex) {
-      showFhirStatus("err", ex.message);
+      showFhirStatus("err", (ex && ex.message) || "Epic connection test failed. Please try again.");
+    } finally {
+      testFhirBtn.disabled = false;
     }
   });
 

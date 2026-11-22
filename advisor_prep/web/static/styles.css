@@ -99,8 +99,10 @@ button.btn, a.btn {
   padding: 7px 14px; border-radius: 6px; cursor: pointer; text-decoration: none; font-weight: 500;
 }
 button.btn:hover, a.btn:hover { background: #f0f3f6; }
+button.btn:disabled { opacity: 0.6; cursor: wait; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.primary:hover { background: #193f63; }
+.btn.primary:disabled:hover { background: var(--brand); }
 .btn.danger { color: var(--weak-ink); border-color: #e7b3ae; }
 .btn.small { padding: 4px 10px; font-size: 13px; }
 button.link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
@@ -333,6 +335,13 @@ mark { background: #ffe58a; padding: 1px 0; }
   border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 8px;
   max-height: 160px; overflow: auto;
 }
+.spinner {
+  display: inline-block; width: 15px; height: 15px; flex: none;
+  border: 2px solid var(--line-strong); border-top-color: var(--brand);
+  border-radius: 50%; animation: ap-spin 0.75s linear infinite;
+}
+.loading-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+@keyframes ap-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1000px) {
   .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid { grid-template-columns: 1fr; }

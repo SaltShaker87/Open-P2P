@@ -202,6 +202,17 @@ def test_connection_and_missing_credentials(key_path: tuple[Path, rsa.RSAPublicK
     assert missing_key["ok"] is False
     assert "not found" in missing_key["message"]
 
+    def timeout_handler(req: httpx.Request) -> httpx.Response:
+        if str(req.url).startswith(TOKEN):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 300})
+        raise httpx.ReadTimeout("timed out", request=req)
+
+    timed_out = EpicFhirGatherer(epic_settings(path), transport=httpx.MockTransport(timeout_handler)).test_connection(
+        sample_patient_id="p1"
+    )
+    assert timed_out["ok"] is False
+    assert "Timed out" in timed_out["message"]
+
 
 def test_missing_categories_are_recorded(key_path: tuple[Path, rsa.RSAPublicKey]) -> None:
     path, pub = key_path

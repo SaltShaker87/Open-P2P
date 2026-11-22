@@ -384,7 +384,18 @@ class EpicFhirGatherer:
         self, path: str, params: dict[str, str] | None = None, accept: str = "application/fhir+json"
     ) -> httpx.Response:
         url = path if path.startswith("http") else f"{self.s.fhir_base_url.rstrip('/')}/{path}"
-        r = self.http.get(url, params=params, headers={"Authorization": f"Bearer {self.token()}", "Accept": accept})
+        try:
+            r = self.http.get(
+                url,
+                params=params,
+                headers={"Authorization": f"Bearer {self.token()}", "Accept": accept},
+            )
+        except httpx.TimeoutException as e:
+            raise FhirError(
+                "Timed out while loading data from Epic FHIR. Epic's server may be slow — please try again."
+            ) from e
+        except httpx.HTTPError as e:
+            raise FhirError(f"Could not reach Epic FHIR ({type(e).__name__}). Please try again.") from e
         if r.status_code >= 400:
             raise FhirError(f"GET {path} -> {r.status_code}")
         return r

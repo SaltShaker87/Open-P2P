@@ -169,6 +169,11 @@ class Store:
         with self.lock:
             return self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
+    def has_user(self, username: str) -> bool:
+        with self.lock:
+            row = self.db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone()
+        return row is not None
+
     def login(self, username: str, password: str, hours: int = 12) -> str | None:
         with self.lock:
             row = self.db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()

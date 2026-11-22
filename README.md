@@ -15,7 +15,20 @@ Every fact carries its hospital day, date and time, source (note type, author, d
 exact quoted sentence, category, care-list link and strength. Nothing reaches the screen without a source
 you can click.
 
-## Quick start (development, fake data)
+## Quick start (1-click Mac app — no command line)
+
+Double-click **`Advisor Prep.app`** in the project folder (you can drag it to your Dock or Applications folder).
+It starts the local server quietly in the background, adds a menu-bar icon with **Open / Share on Wi-Fi / Restart / Quit**, and opens the app right in your browser. In practice mode, click **One-click sign in (Practice Mode)** on the login screen.
+
+To rebuild `Advisor Prep.app` after pulling updates:
+
+```bash
+uv run python launcher/macos/build_app.py
+```
+
+When moving to the **DGX Spark** for always-on remote access by multiple users, see [deploy/spark/README.md](deploy/spark/README.md).
+
+## Quick start (command line / development)
 
 ```bash
 uv sync
@@ -86,6 +99,7 @@ uv run advisor-prep check-text testset/heidi_style_sample_c01.txt --case c01
 | [config/payers.yaml](config/payers.yaml) | Payer name → Medicare / Medicare Advantage / MassHealth / commercial, and reference folder. |
 | [config/decisions.yaml](config/decisions.yaml) | Epic decision options and the PA comment length limit. |
 | [config/templates/secondary_review_note.txt](config/templates/secondary_review_note.txt) | Full secondary review note template (replace with Arman's template). |
+| [config/ai_prompts.yaml](config/ai_prompts.yaml) | Secondary review AI preset buttons and strict patient-grounded system prompt (replace prototype review prompt with Arman's template later). |
 | [config/settings.toml](config/settings.toml) | Data mode, database path, retention, model endpoint, FHIR credentials. |
 | [reference/](reference/) | Reference library: Medicare entries and per-payer guideline folders. |
 

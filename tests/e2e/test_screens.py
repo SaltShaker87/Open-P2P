@@ -248,6 +248,19 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
             prompt = req["messages"][-1]["content"]
             if prompt == "Reply with OK.":
                 content = "OK"
+            elif "Perform a prototype secondary review analysis" in prompt:
+                content = (
+                    "### Suggested Determination & Reasoning\n"
+                    "AI suggestion: Inpatient based on documented Day 3 IV diuretics and oxygen need.\n\n"
+                    "### Findings Suggesting Inpatient\n"
+                    "- Day 3: Furosemide 40 mg IV (BID).\n\n"
+                    "### Findings Suggesting Observation / Lower Level of Care\n"
+                    "- Day 4: No hospital-only care documented.\n\n"
+                    "### Missing Information That Could Clarify or Upgrade Level of Care (Obs → Inpatient)\n"
+                    "- Clarify physician rationale for continued inpatient monitoring on Day 4."
+                )
+            elif "home oxygen" in prompt.lower():
+                content = "There is not enough information in the available record about home oxygen baseline."
             else:
                 facts = []
                 if "Unable to wean oxygen" in prompt:
@@ -303,6 +316,15 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         # Build a case using the newly saved custom endpoint
         create_testset_case(page, "c01")
         expect(page.locator("body")).to_contain_text("by llm:spark/Nemotron-Test")
+
+        # Secondary review AI Assistant: preset review button + custom grounded question
+        expect(page.locator("[data-testid=ai-review-panel]")).to_be_visible()
+        page.click("[data-ai-preset=ai_review]")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("Findings Suggesting Inpatient")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("Docs checked:")
+        page.fill("[data-testid=ai-custom-q]", "Was the patient on home oxygen?")
+        page.click("[data-testid=ai-custom-btn]")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("not enough information")
 
         # Switch back to offline baseline
         page.click("[data-nav=settings]")

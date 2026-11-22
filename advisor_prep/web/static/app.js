@@ -165,6 +165,48 @@ function chip(rating) {
   return `<span class="chip ${esc(rating)}">${esc(rating)}</span>`;
 }
 
+function formatInline(escaped) {
+  return escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+function formatAiText(raw) {
+  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      out.push("</ul>");
+      inList = false;
+    }
+  };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    const heading = trimmed.match(/^#{1,4}\s+(.*)$/);
+    if (heading) {
+      closeList();
+      out.push(`<h4>${formatInline(esc(heading[1]))}</h4>`);
+      continue;
+    }
+    const bullet = trimmed.match(/^[-*•]\s+(.*)$/);
+    if (bullet) {
+      if (!inList) {
+        out.push("<ul>");
+        inList = true;
+      }
+      out.push(`<li>${formatInline(esc(bullet[1]))}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p>${formatInline(esc(trimmed))}</p>`);
+  }
+  closeList();
+  return out.join("") || `<p class="none">No response returned.</p>`;
+}
+
 // ------------------------------------------------------------------ day grid
 
 function statsText(learning, link) {
@@ -265,15 +307,46 @@ function wireFactLinks(root, caseId) {
 function renderLogin() {
   document.getElementById("topbar").hidden = true;
   app.innerHTML = `<div class="login">
-    <h1>Advisor Prep</h1>
+    <div class="login-brand">
+      <img class="login-logo" src="/static/icon.svg" alt="">
+      <h1>Advisor Prep</h1>
+    </div>
     <p class="muted" style="margin-bottom:16px">Physician advisor secondary review and peer-to-peer preparation</p>
     <form class="card" id="login-form">
       <div class="field"><label for="u">Username</label><input type="text" id="u" autocomplete="username" required></div>
       <div class="field"><label for="p">Password</label><input type="password" id="p" autocomplete="current-password" required></div>
       <button class="btn primary" type="submit">Sign in</button>
       <p class="err" id="login-err" hidden></p>
+      <div class="quick-login" id="quick-login" hidden>
+        <p class="small muted" style="margin-bottom:8px">Testing on fake patients?</p>
+        <button class="btn" type="button" id="quick-dev-btn" data-testid="quick-dev-login">One-click sign in (Practice Mode)</button>
+      </div>
     </form></div>`;
   document.getElementById("u").focus();
+  api("/api/auth/info")
+    .then((info) => {
+      const wrap = document.getElementById("quick-login");
+      if (wrap && info && info.synthetic_dev_available) wrap.hidden = false;
+    })
+    .catch(() => {});
+  const quickBtn = document.getElementById("quick-dev-btn");
+  if (quickBtn) {
+    quickBtn.addEventListener("click", async () => {
+      const err = document.getElementById("login-err");
+      err.hidden = true;
+      quickBtn.disabled = true;
+      try {
+        await api("/api/login/dev", { method: "POST" });
+        state.config = null;
+        location.hash = "#/queue";
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally {
+        quickBtn.disabled = false;
+      }
+    });
+  }
   document.getElementById("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const err = document.getElementById("login-err");
@@ -595,6 +668,30 @@ async function renderReview(id) {
         ${sectionCard(s.questions_for_attending)}
         ${sectionCard(s.physician_queries, { cls: "queries" })}
       </div>
+      <section class="card ai-panel" id="ai-review-panel" data-testid="ai-review-panel">
+        <div class="ai-panel-head">
+          <h2>AI Review &amp; Questions</h2>
+          <span class="ai-pill">AI suggestions · Verify against chart</span>
+        </div>
+        <p class="small muted">Uses only this patient's available chart and reference documents on file — no internet searches, guessing, or fabricated details.</p>
+        <div class="ai-presets" data-testid="ai-presets">
+          ${(cfg.ai_presets || [])
+            .map(
+              (p) =>
+                `<button type="button" class="btn ai-preset-btn${p.primary ? " primary" : ""}" data-ai-preset="${esc(p.id)}" title="${esc(p.description || "")}">${esc(p.label)}</button>`,
+            )
+            .join("")}
+        </div>
+        <div class="ai-custom-wrap">
+          <label for="ai-custom-q">Ask a custom question about this patient</label>
+          <div class="ai-custom-row">
+            <input type="text" id="ai-custom-q" data-testid="ai-custom-q" placeholder="e.g. What IV medications or oxygen needs are documented after Day 2?">
+            <button class="btn" type="button" id="ai-custom-btn" data-testid="ai-custom-btn">Ask AI</button>
+          </div>
+          <div class="help">Strictly limited to this selected patient's record. If the chart does not have enough information, the AI is instructed to say so.</div>
+        </div>
+        <div id="ai-review-out" data-testid="ai-review-out"></div>
+      </section>
       <section class="card" id="decision-panel"><h2 style="margin-bottom:4px">Decision</h2>
         <p class="small muted" style="margin-bottom:10px">Mirrors the Epic secondary review form. You pick; the app never picks.</p>
         <div class="decisions">${cfg.decisions.map((d) => `<button type="button" data-decision="${esc(d)}" class="${d === c.decision ? "on" : ""}">${esc(d)}</button>`).join("")}</div>
@@ -626,6 +723,85 @@ async function renderReview(id) {
     }),
   );
   if (c.pa_comment) wireComment({ pa_comment: c.pa_comment, full_note: null });
+
+  const aiOut = document.getElementById("ai-review-out");
+  const aiCustomInput = document.getElementById("ai-custom-q");
+  const aiCustomBtn = document.getElementById("ai-custom-btn");
+  const aiPresetBtns = [...app.querySelectorAll("[data-ai-preset]")];
+  const setAiBusy = (busy) => {
+    aiPresetBtns.forEach((b) => {
+      b.disabled = busy;
+    });
+    if (aiCustomBtn) aiCustomBtn.disabled = busy;
+  };
+  const runSecondaryAi = async ({ preset = null, question = "", label = "AI analysis" }) => {
+    if (!preset && !question.trim()) {
+      aiOut.innerHTML = `<div class="status-box err">Type a question about this patient first, or click one of the review buttons above.</div>`;
+      return;
+    }
+    setAiBusy(true);
+    aiOut.innerHTML = `<div class="status-box info"><span class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>Running <strong>${esc(label)}</strong> against this patient's chart and reference docs…</span></span></div>`;
+    try {
+      const res = await api(`/api/cases/${id}/ai-review`, {
+        method: "POST",
+        body: { preset, question },
+      });
+      const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
+      const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
+      const officialText = officialTitles.length ? officialTitles.join(", ") : "None loaded";
+      const payerText = payerTitles.length
+        ? payerTitles.join(", ")
+        : `None on file yet for ${b.payer}`;
+      const flagsHtml =
+        res.rule_flags && res.rule_flags.length
+          ? `<div class="ai-flags" data-testid="ai-rule-flags"><strong>Safety check flags (${res.rule_flags.length}):</strong><ul>${res.rule_flags
+              .map((f) => `<li>${esc(f.message)}</li>`)
+              .join("")}</ul></div>`
+          : "";
+      aiOut.innerHTML = `<div class="ai-result" data-testid="ai-result">
+        <div class="ai-result-head">
+          <span class="ai-result-title">${esc(res.title)}</span>
+          ${res.model ? `<span class="small muted">${esc(res.model)}</span>` : ""}
+          <span class="spacer"></span>
+          <button class="btn small" type="button" id="ai-copy-btn">Copy</button>
+        </div>
+        <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}</div>
+        <div class="ai-notice">AI suggestion (unchecked) — verify every detail against the checked chart above before entering a decision.</div>
+        <div class="ai-body">${formatAiText(res.answer)}</div>
+        ${flagsHtml}
+      </div>`;
+      const copyBtn = document.getElementById("ai-copy-btn");
+      if (copyBtn) copyBtn.addEventListener("click", () => copyText(res.answer));
+    } catch (ex) {
+      const msg = (ex && ex.message) || "Could not reach the AI server.";
+      aiOut.innerHTML = `<div class="status-box err">${esc(msg)} <a href="#/settings">Open Settings</a></div>`;
+    } finally {
+      setAiBusy(false);
+    }
+  };
+  aiPresetBtns.forEach((btn) =>
+    btn.addEventListener("click", () =>
+      runSecondaryAi({
+        preset: btn.dataset.aiPreset,
+        question: aiCustomInput ? aiCustomInput.value.trim() : "",
+        label: btn.textContent.trim(),
+      }),
+    ),
+  );
+  if (aiCustomBtn) {
+    aiCustomBtn.addEventListener("click", () =>
+      runSecondaryAi({ question: aiCustomInput.value, label: "Custom question" }),
+    );
+  }
+  if (aiCustomInput) {
+    aiCustomInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        runSecondaryAi({ question: aiCustomInput.value, label: "Custom question" });
+      }
+    });
+  }
+
   document.getElementById("rebuild").addEventListener("click", async () => {
     await api(`/api/cases/${id}/rebuild`, { method: "POST" });
     route();

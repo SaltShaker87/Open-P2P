@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from advisor_prep.ai_review import list_presets, run_secondary_ai
 from advisor_prep.config import (
     DEFAULT_SANDBOX_CERT_PATH,
     DEFAULT_SANDBOX_KEY_PATH,
@@ -103,6 +104,11 @@ class DecisionBody(BaseModel):
 
 class TextBody(BaseModel):
     text: str = Field(max_length=20000)
+
+
+class AIReviewBody(BaseModel):
+    preset: str | None = None
+    question: str = Field(default="", max_length=8000)
 
 
 class ModelSettingsBody(BaseModel):
@@ -254,7 +260,18 @@ def create_app(
             raise HTTPException(409, "Brief not ready yet")
         return brief
 
-    # ------------------------------------------------------------ pages
+    # ------------------------------------------------------------ pages & health
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {"status": "ok", "data_mode": settings.data_mode}
+
+    @app.get("/api/auth/info")
+    def auth_info() -> dict[str, Any]:
+        return {
+            "data_mode": settings.data_mode,
+            "synthetic_dev_available": bool(settings.synthetic_only and store.has_user("dev")),
+        }
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -272,6 +289,17 @@ def create_app(
             raise HTTPException(401, "Wrong username or password")
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=12 * 3600)
         store.log_access(body.username, None, "sign in")
+        return {"ok": True}
+
+    @app.post("/api/login/dev")
+    def login_dev(response: Response) -> dict[str, Any]:
+        if not settings.synthetic_only:
+            raise HTTPException(403, "Quick practice sign-in is disabled in real-patient mode.")
+        token = store.login("dev", "dev")
+        if not token:
+            raise HTTPException(404, "Practice user is not enabled on this server.")
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=12 * 3600)
+        store.log_access("dev", None, "sign in (quick practice)")
         return {"ok": True}
 
     @app.post("/api/logout")
@@ -307,6 +335,7 @@ def create_app(
             "outcomes": OUTCOMES,
             "excel_columns": EXCEL_COLUMNS,
             "testset": list_testset() if dev else [],
+            "ai_presets": list_presets(),
         }
 
     # ------------------------------------------------------------ settings
@@ -690,6 +719,33 @@ def create_app(
         _, _, brief = load(case_id)
         brief = need_brief(brief)
         return {"criteria": [c.model_dump() for c in check_guideline(body.text, brief.visible_facts())]}
+
+    @app.post("/api/cases/{case_id}/ai-review")
+    def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        from advisor_prep.extract.llm import LLMClient, LocalOnlyError, _friendly_http_error
+
+        _, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        cur = current_settings()
+        if not body.preset and not body.question.strip():
+            raise HTTPException(422, "Enter a question or choose an AI review button first.")
+        if not cur.model_name.strip():
+            raise HTTPException(
+                503,
+                "No AI model is configured yet. Open Settings to connect your AI server and pick a model.",
+            )
+        try:
+            client = LLMClient(cur, transport=llm_transport)
+            res = run_secondary_ai(client, bundle, brief, preset_id=body.preset, question=body.question)
+        except LocalOnlyError as e:
+            raise HTTPException(403, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        except Exception as e:
+            raise HTTPException(503, _friendly_http_error(e, cur.model_base_url, cur.model_name)) from e
+        store.log_access(u["username"], case_id, f"ai review ({res['mode']})")
+        problems = engine.check_free_text(res["answer"], brief.context(), secondary=False)
+        return {**res, "rule_flags": [p.model_dump() for p in problems]}
 
     @app.post("/api/cases/{case_id}/ask")
     def ask(case_id: str, body: TextBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:

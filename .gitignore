@@ -8,3 +8,4 @@ eval_runs/
 node_modules/
 test-results/
 Advisor Prep.app/
+.DS_Store

@@ -207,6 +207,33 @@ function formatAiText(raw) {
   return out.join("") || `<p class="none">No response returned.</p>`;
 }
 
+function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result") {
+  const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
+  const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
+  const officialText = officialTitles.length ? officialTitles.join(", ") : "None loaded";
+  const payerText = payerTitles.length ? payerTitles.join(", ") : `None on file yet for ${payerName}`;
+  const flagsHtml =
+    res.rule_flags && res.rule_flags.length
+      ? `<div class="ai-flags" data-testid="ai-rule-flags"><strong>Safety check flags (${res.rule_flags.length}):</strong><ul>${res.rule_flags
+          .map((f) => `<li>${esc(f.message)}</li>`)
+          .join("")}</ul></div>`
+      : "";
+  outEl.innerHTML = `<div class="ai-result" data-testid="${esc(testId)}">
+    <div class="ai-result-head">
+      <span class="ai-result-title">${esc(res.title)}</span>
+      ${res.model ? `<span class="small muted">${esc(res.model)}</span>` : ""}
+      <span class="spacer"></span>
+      <button class="btn small" type="button" data-ai-copy>Copy</button>
+    </div>
+    <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}</div>
+    <div class="ai-notice">${esc(noticeText)}</div>
+    <div class="ai-body">${formatAiText(res.answer)}</div>
+    ${flagsHtml}
+  </div>`;
+  const copyBtn = outEl.querySelector("[data-ai-copy]");
+  if (copyBtn) copyBtn.addEventListener("click", () => copyText(res.answer));
+}
+
 // ------------------------------------------------------------------ day grid
 
 function statsText(learning, link) {
@@ -746,32 +773,13 @@ async function renderReview(id) {
         method: "POST",
         body: { preset, question },
       });
-      const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
-      const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
-      const officialText = officialTitles.length ? officialTitles.join(", ") : "None loaded";
-      const payerText = payerTitles.length
-        ? payerTitles.join(", ")
-        : `None on file yet for ${b.payer}`;
-      const flagsHtml =
-        res.rule_flags && res.rule_flags.length
-          ? `<div class="ai-flags" data-testid="ai-rule-flags"><strong>Safety check flags (${res.rule_flags.length}):</strong><ul>${res.rule_flags
-              .map((f) => `<li>${esc(f.message)}</li>`)
-              .join("")}</ul></div>`
-          : "";
-      aiOut.innerHTML = `<div class="ai-result" data-testid="ai-result">
-        <div class="ai-result-head">
-          <span class="ai-result-title">${esc(res.title)}</span>
-          ${res.model ? `<span class="small muted">${esc(res.model)}</span>` : ""}
-          <span class="spacer"></span>
-          <button class="btn small" type="button" id="ai-copy-btn">Copy</button>
-        </div>
-        <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}</div>
-        <div class="ai-notice">AI suggestion (unchecked) — verify every detail against the checked chart above before entering a decision.</div>
-        <div class="ai-body">${formatAiText(res.answer)}</div>
-        ${flagsHtml}
-      </div>`;
-      const copyBtn = document.getElementById("ai-copy-btn");
-      if (copyBtn) copyBtn.addEventListener("click", () => copyText(res.answer));
+      renderAiResultBox(
+        aiOut,
+        res,
+        b.payer,
+        "AI suggestion (unchecked) — verify every detail against the checked chart above before entering a decision.",
+        "ai-result",
+      );
     } catch (ex) {
       const msg = (ex && ex.message) || "Could not reach the AI server.";
       aiOut.innerHTML = `<div class="status-box err">${esc(msg)} <a href="#/settings">Open Settings</a></div>`;
@@ -840,7 +848,7 @@ function hitHtml(f) {
 }
 
 async function renderCall(id) {
-  await ensureConfig();
+  const cfg = await ensureConfig();
   setNav("");
   const c = await loadCase(id);
   if (notReady(c, location.hash)) return;
@@ -883,9 +891,30 @@ async function renderCall(id) {
           ${func.length ? func.map((f) => `<div class="func-item"><div class="quote">${factLink(f.quote, [f.fact_id])}</div>
             <div class="small muted">Day ${f.hospital_day} · ${esc(fmtTime(f.datetime))} · ${esc(f.source.author || f.source.label)}</div></div>`).join("") : `<p class="none">No PT/OT documentation.</p>`}
         </section>
-        <section class="card"><h3>Ask AI (backup, slower, unchecked)</h3>
-          <div class="row"><input type="text" id="ask-q" placeholder="Only if search can't answer it" style="flex:1"><button class="btn" type="button" id="ask-btn">Ask</button></div>
-          <div id="ask-out"></div></section>
+        <section class="card ai-panel" id="p2p-ai-panel" data-testid="p2p-ai-panel">
+          <div class="ai-panel-head">
+            <h3>AI Call Assistant</h3>
+            <span class="ai-pill">AI talking points · Verify against chart</span>
+          </div>
+          <p class="small muted">Uses only this patient's chart and reference docs on file — no internet searches, guessing, or fabricated details.</p>
+          <div class="ai-presets" data-testid="p2p-ai-presets">
+            ${(cfg.p2p_ai_presets || [])
+              .map(
+                (p) =>
+                  `<button type="button" class="btn small ai-preset-btn${p.primary ? " primary" : ""}" data-p2p-preset="${esc(p.id)}" title="${esc(p.description || "")}">${esc(p.label)}</button>`,
+              )
+              .join("")}
+          </div>
+          <div class="ai-custom-wrap">
+            <label for="ask-q">Custom question or reviewer argument</label>
+            <div class="ai-custom-row">
+              <input type="text" id="ask-q" placeholder="Ask about this patient, or paste a reviewer argument before clicking Rebut Denial…">
+              <button class="btn" type="button" id="ask-btn">Ask AI</button>
+            </div>
+            <div class="help">Strictly limited to this patient's record. If the chart does not answer it, the AI is instructed to say so.</div>
+          </div>
+          <div id="ask-out" data-testid="p2p-ai-out"></div>
+        </section>
       </div>
     </div>`;
   wireFactLinks(app, id);
@@ -926,17 +955,72 @@ async function renderCall(id) {
         ${cr.days.length ? `<div class="days">${factLink(`Grid days: ${cr.days.join(", ")}`, cr.fact_ids)}</div>` : `<div class="nomatch">No grid fact addresses this.</div>`}</div>`)
       .join("") || `<p class="none">Nothing to check.</p>`;
   });
-  document.getElementById("ask-btn").addEventListener("click", async () => {
-    const out = document.getElementById("ask-out");
-    out.innerHTML = `<p class="muted small" style="margin-top:8px">Asking the local model…</p>`;
-    try {
-      const res = await api(`/api/cases/${id}/ask`, { method: "POST", body: { text: document.getElementById("ask-q").value } });
-      const flags = res.rule_flags.length ? `<p class="small err">Rule flags: ${res.rule_flags.map((f) => esc(f.message)).join("; ")}</p>` : "";
-      out.innerHTML = `<div class="ai-answer"><div class="tag">Unchecked AI answer — verify with search</div><p>${esc(res.answer)}</p>${flags}</div>`;
-    } catch (ex) {
-      out.innerHTML = `<p class="err">${esc(ex.message)}</p>`;
+  const askOut = document.getElementById("ask-out");
+  const askInput = document.getElementById("ask-q");
+  const askBtn = document.getElementById("ask-btn");
+  const p2pPresetBtns = [...app.querySelectorAll("[data-p2p-preset]")];
+  const setP2pAiBusy = (busy) => {
+    p2pPresetBtns.forEach((b) => {
+      b.disabled = busy;
+    });
+    if (askBtn) askBtn.disabled = busy;
+  };
+  const runP2pAi = async ({ preset = null, question = "", label = "AI analysis" }) => {
+    if (!preset && !question.trim()) {
+      askOut.innerHTML = `<div class="status-box err">Type a question about this patient first, or click one of the P2P buttons above.</div>`;
+      return;
     }
-  });
+    setP2pAiBusy(true);
+    askOut.innerHTML = `<div class="status-box info"><span class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>Running <strong>${esc(label)}</strong> against this patient's chart and reference docs…</span></span></div>`;
+    try {
+      const res = await api(`/api/cases/${id}/p2p-ai`, {
+        method: "POST",
+        body: { preset, question },
+      });
+      renderAiResultBox(
+        askOut,
+        res,
+        b.payer,
+        "Unchecked AI talking points — verify every number, day, and source with search before saying it on the call.",
+        "p2p-ai-result",
+      );
+    } catch (ex) {
+      const msg = (ex && ex.message) || "Could not reach the AI server.";
+      askOut.innerHTML = `<div class="status-box err">${esc(msg)} <a href="#/settings">Open Settings</a></div>`;
+    } finally {
+      setP2pAiBusy(false);
+    }
+  };
+  p2pPresetBtns.forEach((btn) =>
+    btn.addEventListener("click", () => {
+      let extra = askInput ? askInput.value.trim() : "";
+      if (btn.dataset.p2pPreset === "p2p_rebut_denial") {
+        const gEl = document.getElementById("guideline");
+        const quoted = gEl ? gEl.value.trim() : "";
+        if (quoted) {
+          extra = extra ? `${extra}\n\nQuoted guideline:\n${quoted}` : `Quoted guideline:\n${quoted}`;
+        }
+      }
+      runP2pAi({
+        preset: btn.dataset.p2pPreset,
+        question: extra,
+        label: btn.textContent.trim(),
+      });
+    }),
+  );
+  if (askBtn) {
+    askBtn.addEventListener("click", () =>
+      runP2pAi({ question: askInput.value, label: "Custom question" }),
+    );
+  }
+  if (askInput) {
+    askInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        runP2pAi({ question: askInput.value, label: "Custom question" });
+      }
+    });
+  }
 }
 
 document.addEventListener("keydown", (e) => {

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from advisor_prep.ai_review import list_presets, run_secondary_ai
+from advisor_prep.ai_review import list_p2p_presets, list_presets, run_p2p_ai, run_secondary_ai
 from advisor_prep.config import (
     DEFAULT_SANDBOX_CERT_PATH,
     DEFAULT_SANDBOX_KEY_PATH,
@@ -336,6 +336,7 @@ def create_app(
             "excel_columns": EXCEL_COLUMNS,
             "testset": list_testset() if dev else [],
             "ai_presets": list_presets(),
+            "p2p_ai_presets": list_p2p_presets(),
         }
 
     # ------------------------------------------------------------ settings
@@ -720,32 +721,47 @@ def create_app(
         brief = need_brief(brief)
         return {"criteria": [c.model_dump() for c in check_guideline(body.text, brief.visible_facts())]}
 
-    @app.post("/api/cases/{case_id}/ai-review")
-    def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+    def _handle_ai_endpoint(
+        case_id: str,
+        body: AIReviewBody,
+        u: dict[str, Any],
+        *,
+        runner: Callable[..., dict[str, Any]],
+        log_prefix: str,
+    ) -> dict[str, Any]:
         from advisor_prep.extract.llm import LLMClient, LocalOnlyError, _friendly_http_error
 
         _, bundle, brief = load(case_id)
         brief = need_brief(brief)
         cur = current_settings()
         if not body.preset and not body.question.strip():
-            raise HTTPException(422, "Enter a question or choose an AI review button first.")
+            raise HTTPException(422, "Enter a question or choose an AI button first.")
         if not cur.model_name.strip():
             raise HTTPException(
                 503,
-                "No AI model is configured yet. Open Settings to connect your AI server and pick a model.",
+                "Model not reachable — no AI model is configured yet. "
+                "Open Settings to connect your AI server and pick a model.",
             )
         try:
             client = LLMClient(cur, transport=llm_transport)
-            res = run_secondary_ai(client, bundle, brief, preset_id=body.preset, question=body.question)
+            res = runner(client, bundle, brief, preset_id=body.preset, question=body.question)
         except LocalOnlyError as e:
             raise HTTPException(403, str(e)) from e
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
         except Exception as e:
             raise HTTPException(503, _friendly_http_error(e, cur.model_base_url, cur.model_name)) from e
-        store.log_access(u["username"], case_id, f"ai review ({res['mode']})")
+        store.log_access(u["username"], case_id, f"{log_prefix} ({res['mode']})")
         problems = engine.check_free_text(res["answer"], brief.context(), secondary=False)
         return {**res, "rule_flags": [p.model_dump() for p in problems]}
+
+    @app.post("/api/cases/{case_id}/ai-review")
+    def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        return _handle_ai_endpoint(case_id, body, u, runner=run_secondary_ai, log_prefix="ai review")
+
+    @app.post("/api/cases/{case_id}/p2p-ai")
+    def p2p_ai(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        return _handle_ai_endpoint(case_id, body, u, runner=run_p2p_ai, log_prefix="p2p ai")
 
     @app.post("/api/cases/{case_id}/ask")
     def ask(case_id: str, body: TextBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:

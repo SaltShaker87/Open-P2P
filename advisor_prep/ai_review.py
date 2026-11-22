@@ -25,10 +25,10 @@ def load_ai_prompts() -> dict[str, Any]:
     return load_yaml("ai_prompts.yaml")
 
 
-def list_presets() -> list[dict[str, Any]]:
+def list_presets(group: str = "presets") -> list[dict[str, Any]]:
     cfg = load_ai_prompts()
     out: list[dict[str, Any]] = []
-    for p in cfg.get("presets", []):
+    for p in cfg.get(group, []):
         out.append(
             {
                 "id": str(p["id"]),
@@ -40,9 +40,13 @@ def list_presets() -> list[dict[str, Any]]:
     return out
 
 
-def get_preset(preset_id: str) -> dict[str, Any] | None:
+def list_p2p_presets() -> list[dict[str, Any]]:
+    return list_presets("p2p_presets")
+
+
+def get_preset(preset_id: str, group: str = "presets") -> dict[str, Any] | None:
     cfg = load_ai_prompts()
-    for p in cfg.get("presets", []):
+    for p in cfg.get(group, []):
         if str(p.get("id")) == preset_id:
             return dict(p)
     return None
@@ -82,6 +86,7 @@ def build_patient_context(
     brief: Brief,
     *,
     include_references: bool = True,
+    include_p2p_details: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Assemble all available information for the selected patient + relevant reference docs."""
     h = brief.secondary.header
@@ -156,6 +161,40 @@ def build_patient_context(
         gap_lines.extend(f"- {s.text}" for s in brief.secondary.documentation_gaps.sentences)
         parts.append("\n".join(gap_lines))
 
+    # 4b. P2P-specific context (day-before-discharge comparison, weak-day challenges, verbatim PT/OT)
+    if include_p2p_details:
+        p2p = brief.p2p
+        dbd = p2p.day_before_discharge
+        dbd_lines = [
+            f"=== {dbd.before_label.upper() or 'DAY BEFORE DISCHARGE'} VS "
+            f"{dbd.after_label.upper() or 'DISCHARGE DAY'} ==="
+        ]
+        if dbd.before_day is not None:
+            dbd_lines.append(f"Day {dbd.before_day}:")
+            dbd_lines.extend(f"  - {s.text}" for s in dbd.before)
+        if dbd.after_day is not None:
+            dbd_lines.append(f"Day {dbd.after_day}:")
+            dbd_lines.extend(f"  - {s.text}" for s in dbd.after)
+        if dbd.changes.sentences:
+            dbd_lines.append("What changed:")
+            dbd_lines.extend(f"  - {s.text}" for s in dbd.changes.sentences)
+        parts.append("\n".join(dbd_lines))
+
+        if p2p.weak_days:
+            weak_lines = ["=== WEAK / MODERATE DAYS & EXPECTED REVIEWER CHALLENGES ==="]
+            for wd in p2p.weak_days:
+                ch = wd.get("challenge") or "Reviewer may question need for hospital-level care."
+                weak_lines.append(f"- Day {wd['day']} ({wd['rating']}): {ch}")
+            parts.append("\n".join(weak_lines))
+
+        func_facts = [brief.fact(fid) for fid in p2p.function_fact_ids]
+        func_facts = [f for f in func_facts if f is not None]
+        if func_facts:
+            pt_lines = ["=== PT/OT FUNCTION DOCUMENTATION (VERBATIM) ==="]
+            for f in func_facts:
+                pt_lines.append(f'- Day {f.hospital_day} ({f.source.label}): "{f.quote}"')
+            parts.append("\n".join(pt_lines))
+
     # 5. Structured MAR & Observations (labs/vitals/oxygen) so custom questions see everything
     if bundle.med_admins:
         med_lines = ["=== MEDICATION ADMINISTRATIONS (MAR) ==="]
@@ -226,15 +265,17 @@ def build_patient_context(
     return "\n\n".join(parts), docs_meta
 
 
-def run_secondary_ai(
+def _run_grounded_ai(
     client: LLMClient,
     bundle: ChartBundle,
     brief: Brief,
     *,
+    group: str,
+    include_p2p_details: bool,
     preset_id: str | None = None,
     question: str = "",
 ) -> dict[str, Any]:
-    """Run either a preset secondary-review prompt or a strict patient-grounded custom question."""
+    """Run either a preset prompt from `group` or a strict patient-grounded custom question."""
     cfg = load_ai_prompts()
     base_sys = str(cfg.get("base_system_prompt", "")).strip()
     payer_type = PayerType(brief.payer_type)
@@ -245,14 +286,18 @@ def run_secondary_ai(
     )
 
     if preset_id:
-        preset = get_preset(preset_id)
+        preset = get_preset(preset_id, group=group)
         if not preset:
             raise ValueError(f"Unknown AI preset: {preset_id}")
-        context, docs_meta = build_patient_context(bundle, brief, include_references=True)
+        context, docs_meta = build_patient_context(
+            bundle, brief, include_references=True, include_p2p_details=include_p2p_details
+        )
         system_msg = f"{base_sys}\n\n{payer_guard}\n\n{context}"
         user_msg = str(preset["prompt"]).strip()
         if question.strip():
-            user_msg += f"\n\nAdditional focus requested by the physician advisor:\n{question.strip()}"
+            user_msg += (
+                f"\n\nAdditional focus / reviewer argument provided by the physician advisor:\n{question.strip()}"
+            )
         max_tokens = int(preset.get("max_tokens", 1400))
         title = str(preset["label"])
         mode = str(preset["id"])
@@ -261,7 +306,9 @@ def run_secondary_ai(
         if not q:
             raise ValueError("Enter a question or pick an AI action first.")
         custom_instr = str(cfg.get("custom_question_instructions", "")).strip()
-        context, docs_meta = build_patient_context(bundle, brief, include_references=True)
+        context, docs_meta = build_patient_context(
+            bundle, brief, include_references=True, include_p2p_details=include_p2p_details
+        )
         system_msg = f"{base_sys}\n\n{custom_instr}\n\n{payer_guard}\n\n{context}"
         user_msg = q
         max_tokens = 900
@@ -284,3 +331,43 @@ def run_secondary_ai(
         "model": client.model,
         "docs_used": docs_meta,
     }
+
+
+def run_secondary_ai(
+    client: LLMClient,
+    bundle: ChartBundle,
+    brief: Brief,
+    *,
+    preset_id: str | None = None,
+    question: str = "",
+) -> dict[str, Any]:
+    """Run a secondary-review preset or grounded custom question."""
+    return _run_grounded_ai(
+        client,
+        bundle,
+        brief,
+        group="presets",
+        include_p2p_details=False,
+        preset_id=preset_id,
+        question=question,
+    )
+
+
+def run_p2p_ai(
+    client: LLMClient,
+    bundle: ChartBundle,
+    brief: Brief,
+    *,
+    preset_id: str | None = None,
+    question: str = "",
+) -> dict[str, Any]:
+    """Run a P2P call-screen preset or grounded custom question."""
+    return _run_grounded_ai(
+        client,
+        bundle,
+        brief,
+        group="p2p_presets",
+        include_p2p_details=True,
+        preset_id=preset_id,
+        question=question,
+    )

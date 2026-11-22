@@ -151,7 +151,7 @@ def test_secondary_ai_review_errors_without_model_or_in_real_mode(settings: Sett
         cid = c.post("/api/cases", json={"source": "testset", "testset_id": "c01"}).json()["id"]
         r = c.post(f"/api/cases/{cid}/ai-review", json={"preset": "ai_review"})
         assert r.status_code == 503
-        assert "No AI model is configured" in r.json()["detail"]
+        assert "no ai model is configured" in r.json()["detail"].lower()
 
     # Real-patient mode blocks external AI endpoint
     real_s = Settings(
@@ -165,3 +165,54 @@ def test_secondary_ai_review_errors_without_model_or_in_real_mode(settings: Sett
         c.post("/api/login", json={"username": "advisor", "password": "correct-horse-battery"})
         r = c.post(f"/api/cases/{cid}/ai-review", json={"preset": "ai_review"})
         assert r.status_code == 403
+
+
+def test_p2p_ai_presets_include_p2p_context_and_rebuttal_focus(settings: Settings, store: Store) -> None:
+    seen_calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen_calls.append(body)
+        reply = (
+            "### 30–60 Second Spoken Opening\n"
+            "72-year-old admitted with acute on chronic systolic heart failure "
+            "requiring IV furosemide and oxygen on Day 3.\n\n"
+            "### Core Clinical Talking Points (By Hospital Day)\n"
+            "- Day 3: Furosemide 40 mg IV (BID) and 2 L nasal cannula."
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
+    with _make_client(settings, store, handler) as c:
+        c.post("/api/login", json={"username": "advisor", "password": "correct-horse-battery"})
+        cfg = c.get("/api/config").json()
+        p2p_ids = [p["id"] for p in cfg["p2p_ai_presets"]]
+        assert p2p_ids == [
+            "p2p_script",
+            "p2p_rebuttals",
+            "p2p_dbd",
+            "p2p_rebut_denial",
+            "p2p_appeal_summary",
+        ]
+
+        c01_id = c.post("/api/cases", json={"source": "testset", "testset_id": "c01"}).json()["id"]
+        res = c.post(
+            f"/api/cases/{c01_id}/p2p-ai",
+            json={"preset": "p2p_rebut_denial", "question": "Reviewer claims oral Lasix was sufficient on Day 3."},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["mode"] == "p2p_rebut_denial"
+        assert data["title"] == "Rebut Denial / Reviewer Quote"
+        assert "30–60 Second Spoken Opening" in data["answer"]
+
+        sys_prompt = seen_calls[-1]["messages"][0]["content"]
+        user_prompt = seen_calls[-1]["messages"][1]["content"]
+        # P2P-specific context sections are included
+        assert "DAY BEFORE DISCHARGE" in sys_prompt
+        assert "WEAK / MODERATE DAYS" in sys_prompt
+        assert "PT/OT FUNCTION DOCUMENTATION" in sys_prompt
+        assert "contact guard assist" in sys_prompt
+        assert "Reviewer claims oral Lasix was sufficient on Day 3." in user_prompt
+
+        # Unknown preset rejected cleanly
+        assert c.post(f"/api/cases/{c01_id}/p2p-ai", json={"preset": "ai_review"}).status_code == 422

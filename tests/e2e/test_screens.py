@@ -259,6 +259,12 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
                     "### Missing Information That Could Clarify or Upgrade Level of Care (Obs → Inpatient)\n"
                     "- Clarify physician rationale for continued inpatient monitoring on Day 4."
                 )
+            elif "Write a concise, phone-ready Peer-to-Peer" in prompt:
+                content = (
+                    "### 30–60 Second Spoken Opening\n"
+                    "72-year-old admitted with acute on chronic systolic heart failure "
+                    "requiring IV furosemide on Day 3."
+                )
             elif "home oxygen" in prompt.lower():
                 content = "There is not enough information in the available record about home oxygen baseline."
             else:
@@ -325,6 +331,12 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         page.fill("[data-testid=ai-custom-q]", "Was the patient on home oxygen?")
         page.click("[data-testid=ai-custom-btn]")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("not enough information")
+
+        # P2P Call Assistant: preset button works on the P2P call screen too
+        page.click("text=P2P call screen")
+        expect(page.locator("[data-testid=p2p-ai-panel]")).to_be_visible()
+        page.click("[data-p2p-preset=p2p_script]")
+        expect(page.locator("[data-testid=p2p-ai-result]")).to_contain_text("30–60 Second Spoken Opening")
 
         # Switch back to offline baseline
         page.click("[data-nav=settings]")

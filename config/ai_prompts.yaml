@@ -95,3 +95,104 @@ presets:
       - Trajectory / disposition status
 
       Keep each day to 2–4 crisp bullet points and cite sources. If a day has minimal or no documentation, state that plainly.
+
+p2p_presets:
+  - id: p2p_script
+    label: Generate P2P Call Script
+    primary: true
+    description: Build a 30–60 second spoken opening and core argument grounded in the strongest later hospital days and applicable official/payer guidelines.
+    max_tokens: 1300
+    prompt: |
+      Write a concise, phone-ready Peer-to-Peer (P2P) call script for the physician advisor using ONLY the provided patient record and attached official/payer reference documents.
+
+      Format your response clearly using these exact headings:
+
+      ### 30–60 Second Spoken Opening
+      - Write 3 to 5 crisp, natural spoken sentences the advisor can read aloud at the start of the call:
+        who the patient is, the physician-documented admission reason, the strongest hospital-only care on the later days (exact doses, routes, oxygen, acted-on labs/vitals), and discharge timing (if discharged).
+
+      ### Core Clinical Talking Points (By Hospital Day)
+      - 3 to 5 short bullet points highlighting the strongest hospital-level care days with exact values, hospital day numbers, and sources.
+      - Include verbatim PT/OT assist wording if documented and relevant to safe disposition.
+
+      ### Policy / Guideline Framing
+      - Briefly state how the documented care aligns with the attached Official Medical Necessity Documentation and Payer-Specific Documentation (if loaded).
+      - If no payer-specific documentation is on file, say so plainly and do not guess insurer rules. Never mention the Medicare two-midnight rule for commercial or Medicaid plans.
+
+  - id: p2p_rebuttals
+    label: Anticipate Pushback & Rebuttals
+    primary: false
+    description: Predict the reviewer's toughest questions on weak or moderate days and provide short, honest, fact-backed responses.
+    max_tokens: 1100
+    prompt: |
+      Review this patient's day grid and full chart to anticipate the toughest challenges an insurance medical director is likely to raise on a Peer-to-Peer call (especially weak or moderate days, oral transitions, or placement delays).
+
+      Format your response clearly using these exact headings:
+
+      ### Likely Reviewer Questions & Fact-Backed Rebuttals
+      - For each anticipated challenge (2 to 4 items), list:
+        - **Likely challenge:** The specific question the reviewer will ask (citing the hospital day).
+        - **Best chart-backed response:** 1 to 3 concise spoken sentences citing exact documented facts and sources.
+
+      ### Honest Vulnerability Check
+      - Clearly flag any day or issue where the chart is genuinely weak or lacks documented hospital-level care so the advisor is not caught off guard. Never fabricate support that is not in the record.
+
+  - id: p2p_dbd
+    label: Defend Day Before Discharge
+    primary: false
+    description: Focus on "Why couldn't the patient go home the day before discharge?" using active treatments, labs/vitals, and exact PT/OT wording.
+    max_tokens: 950
+    prompt: |
+      Focus specifically on the #1 Peer-to-Peer question: why the patient still required hospital-level care on the day before discharge (or yesterday/today if still admitted) and could not safely be managed at a lower level of care.
+
+      Format your response clearly using these exact headings:
+
+      ### Why Hospital Care Was Still Needed
+      - Bullet list of active IV medications, oxygen needs, inability to tolerate oral intake, acted-on abnormal labs/vitals, or medical barriers documented on the day before discharge (cite exact times and sources).
+
+      ### What Changed on Discharge Day (or Today)
+      - Bullet list of what actually resolved or transitioned (e.g., weaned to room air, switched to oral meds, tolerated diet) that made discharge safe only on the later day.
+
+      ### Functional / PT-OT Barriers (Verbatim If Documented)
+      - Quote any documented PT/OT assist level or disposition recommendation. If none is documented, state plainly that no PT/OT barrier is documented.
+
+      If the day before discharge has NO documented hospital-only care, state that honestly and point to the last strong day documented in the chart.
+
+  - id: p2p_rebut_denial
+    label: Rebut Denial / Reviewer Quote
+    primary: false
+    description: Build a point-by-point factual counter-argument to the case's denial reason or a reviewer argument/guideline you enter below.
+    max_tokens: 1100
+    prompt: |
+      Build a concise, point-by-point factual rebuttal addressing the payer's denial reason, quoted guideline, or reviewer argument provided in the case notes or advisor focus below.
+
+      Format your response clearly using these exact headings:
+
+      ### Point-by-Point Rebuttal
+      - Address each part of the denial reason or reviewer argument directly using ONLY documented chart facts (exact hospital days, doses, routes, oxygen flow, acted-on labs/vitals, and sources).
+      - Keep each point short and spoken-friendly for a live phone call.
+
+      ### Points Not Supported by the Chart
+      - If any part of the reviewer's objection cannot be rebutted from the available record, state that honestly rather than stretching or fabricating facts.
+
+      If no denial reason or reviewer quote is provided in the case notes or custom box, explicitly say so and briefly summarize the strongest documented inpatient facts available to counter a general observation-level denial.
+
+  - id: p2p_appeal_summary
+    label: Draft Appeal / Call Summary
+    primary: false
+    description: Generate a clean, factual written summary of the strongest inpatient days and rationale for a written appeal or post-call note.
+    max_tokens: 1200
+    prompt: |
+      Draft a concise, objective, copy-ready clinical summary suitable for a written appeal or post-call documentation, strictly grounded in the patient's chart and attached official/payer reference documents.
+
+      Format your response clearly using these exact headings:
+
+      ### Case Overview
+      - 2 to 3 sentences covering patient age/sex (if documented), admission date, physician-documented diagnosis, payer, and length of stay / discharge status.
+
+      ### Hospital-Level Care Summary
+      - Chronological bullet summary of the key hospital-only treatments, acted-on labs/vitals, oxygen needs, and clinical trajectory by hospital day (citing exact values and sources).
+
+      ### Clinical Rationale for Inpatient Level of Care
+      - 3 to 5 neutral, objective sentences tying the documented hospital-level care to the applicable attached official/payer documentation, without dramatic adjectives or claims that proprietary criteria were "met."
+

@@ -248,12 +248,29 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
             prompt = req["messages"][-1]["content"]
             if prompt == "Reply with OK.":
                 content = "OK"
+            elif "UR GAP ANALYSIS" in prompt:
+                content = json.dumps(
+                    {
+                        "gaps": [
+                            {
+                                "gap": "Payer states patient could have been managed in observation.",
+                                "gap_source": "UR-01",
+                                "status": "DOCUMENTED",
+                                "evidence": [{"text": "Furosemide 40 mg IV BID on Day 3.", "tag": "MED-03"}],
+                                "other_support": [{"text": "Lactate 4.1 on Day 2.", "tag": "LAB-42"}],
+                                "verify": "Confirm oxygen need on Day 3 with the attending.",
+                            }
+                        ],
+                        "no_gaps_reason": "",
+                    }
+                )
             elif "Perform a prototype secondary review analysis" in prompt:
                 content = (
                     "### Suggested Determination & Reasoning\n"
                     "AI suggestion: Inpatient based on documented Day 3 IV diuretics and oxygen need.\n\n"
                     "### Findings Suggesting Inpatient\n"
-                    "- Day 3: Furosemide 40 mg IV (BID).\n\n"
+                    "- Day 3: Furosemide 40 mg IV (BID) [MED-03].\n"
+                    "- Day 3: Lactate 4.1 [LAB-77].\n\n"
                     "### Findings Suggesting Observation / Lower Level of Care\n"
                     "- Day 4: No hospital-only care documented.\n\n"
                     "### Missing Information That Could Clarify or Upgrade Level of Care (Obs → Inpatient)\n"
@@ -328,6 +345,27 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         page.click("[data-ai-preset=ai_review]")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("Findings Suggesting Inpatient")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("Docs checked:")
+        # Citation check: verified tag is a clickable chip, an invented tag is flagged
+        bar = page.locator("[data-testid=ai-citation-bar]")
+        expect(bar).to_contain_text("1 tag verified")
+        expect(bar).to_contain_text("LAB-77")
+        expect(page.locator("[data-testid=cite-unknown]")).to_have_text("LAB-77 ⚠")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/13_ai_citations.png")
+        page.click(".cite[data-tag=MED-03]")
+        expect(page.locator("[data-testid=source-text]")).to_contain_text("furosemide 40 mg IV BID, given 2025-01-07")
+        page.click("#source-close")
+        # UR gap analysis: structured gap card, verified chip, and the invented tag flagged for review
+        page.click("[data-ai-preset=ur_gap_analysis]")
+        expect(page.locator("[data-testid=ur-gap-summary]")).to_contain_text("1 gap")
+        expect(page.locator("[data-testid=ur-gap-summary]")).to_contain_text("1 need your review")
+        card = page.locator("[data-testid=ur-gap-card]")
+        expect(card).to_contain_text("could have been managed in observation")
+        expect(card.locator("[data-testid=ur-gap-status]")).to_have_text("Chart evidence addresses this gap")
+        expect(card.locator("[data-testid=cite-unknown]")).to_have_text("LAB-42 ⚠")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/14_ur_gaps.png")
+        card.locator(".cite[data-tag=UR-01]").click()
+        expect(page.locator("[data-testid=source-text]")).to_contain_text("Denial received from Harvard Pilgrim")
+        page.click("#source-close")
         page.fill("[data-testid=ai-custom-q]", "Was the patient on home oxygen?")
         page.click("[data-testid=ai-custom-btn]")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("not enough information")

@@ -43,6 +43,7 @@ from advisor_prep.models import (
     Section,
     Sentence,
 )
+from advisor_prep.packet import TAG_RE, build_packet, canonical_tag, strip_tags, tag_source_text
 from advisor_prep.payers import resolve_payer
 from advisor_prep.pipeline import Brief, Extractor
 from advisor_prep.postcall import (
@@ -752,8 +753,23 @@ def create_app(
         except Exception as e:
             raise HTTPException(503, _friendly_http_error(e, cur.model_base_url, cur.model_name)) from e
         store.log_access(u["username"], case_id, f"{log_prefix} ({res['mode']})")
-        problems = engine.check_free_text(res["answer"], brief.context(), secondary=False)
+        checked_text = strip_tags(res.get("rule_text", res["answer"]))
+        problems = engine.check_free_text(checked_text, brief.context(), secondary=False)
         return {**res, "rule_flags": [p.model_dump() for p in problems]}
+
+    @app.get("/api/cases/{case_id}/packet-tags/{tag}")
+    def packet_tag_source(case_id: str, tag: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        """The chart record behind one AI citation tag such as VIT-04 (tags are rebuilt deterministically)."""
+        _, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        m = TAG_RE.fullmatch(tag.strip().upper())
+        if not m:
+            raise HTTPException(404, "Unknown citation tag")
+        info = build_packet(bundle, brief, include_p2p_details=True).tags.get(canonical_tag(m.group(1), m.group(2)))
+        if not info:
+            raise HTTPException(404, "This tag is not in the patient packet")
+        store.log_access(u["username"], case_id, f"view source {info.tag}")
+        return {**info.public(), "text": tag_source_text(info, bundle)}
 
     @app.post("/api/cases/{case_id}/ai-review")
     def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:

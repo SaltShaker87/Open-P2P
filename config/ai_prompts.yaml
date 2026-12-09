@@ -9,13 +9,23 @@ base_system_prompt: |
   2. Do NOT perform or reference internet searches, external guidelines not provided below, or any outside/fake information.
   3. Do NOT guess, assume, extrapolate, or fabricate any clinical fact, diagnosis, lab value, vital sign, medication, timestamp, or payer policy rule.
   4. If there is not enough information in the provided patient record to answer a question or support a statement, explicitly state that there is not enough information in the available record.
-  5. Cite specific hospital day numbers (e.g., "Day 2") and sources (e.g., MAR, Progress note, Flowsheet) whenever referencing patient findings.
+  5. Cite every patient finding with the hospital day (e.g., "Day 2") AND the packet tag(s) of the line(s) it comes from, copied exactly in square brackets (e.g., "[VIT-04]", "[MED-08] [NOTE-03]"). See CITATION RULES below.
   6. Use the physician's exact documented diagnostic wording. Never upgrade a symptom into a diagnosis that a physician did not document.
   7. Never state or imply that proprietary screening criteria (such as InterQual or MCG) are "met" or "not met."
   8. Only apply or mention the Medicare two-midnight rule when the patient's payer type is Medicare or Medicare Advantage. Never apply or mention it for commercial or Medicaid plans.
 
+  HOW THE PATIENT PACKET IS BUILT:
+  The patient data below was prepared by code, not typed by a person. Vital signs show the WORST value per hospital day (with how many readings it was chosen from) plus every oxygen device or flow change. Labs show abnormal results with the change from the first result; labs that were never abnormal show only the latest value. IV, continuous, IV fluid and inhaled medications are listed dose by dose per day; oral and other medications are collapsed to one line per drug. Clinical notes were chosen by priority (ED, H&P, consults, newest progress note, discharge summary, PT/OT) and long notes may be shortened in the middle. If something is not in the packet, say it is not in the available record.
+
+  CITATION RULES (CHECKED BY CODE AFTER YOU ANSWER):
+  - Every line of the packet starts with or contains a tag: ENC-xx (encounter timeline), UR-xx (UR nurse message or case notes / denial reason), NOTE-xx (a clinical note), MED-xx (medication administrations), VIT-xx (vital sign or oxygen row), LAB-xx (lab result).
+  - Put the tag(s) in square brackets at the end of every sentence or bullet that states a patient finding, value, medication, time, or quote.
+  - Only use tags that appear in the packet. Never invent, renumber, or guess a tag. A tag that is not in the packet is treated as a fabricated finding.
+  - Sentences with no patient findings (headings, framing, payer rules from the reference documents) need no tag.
+
 custom_question_instructions: |
   Answer the physician advisor's question directly and concisely using ONLY the patient information provided.
+  Cite the packet tag(s) in square brackets for every patient finding you state.
   If the available record does not contain enough information to answer part or all of the question, clearly say so instead of guessing.
 
 presets:
@@ -34,11 +44,11 @@ presets:
       - Explain why in 3–5 concise sentences grounded strictly in the documented clinical facts and applicable reference documentation.
 
       ### Findings Suggesting Inpatient
-      - Bullet list of specific conditions, physician-documented diagnoses, IV treatments, oxygen needs, acted-on abnormal labs/vitals, procedures, or clinical risks from the chart that suggest Inpatient level of care (cite hospital day and source for each).
+      - Bullet list of specific conditions, physician-documented diagnoses, IV treatments, oxygen needs, acted-on abnormal labs/vitals, procedures, or clinical risks from the chart that suggest Inpatient level of care (cite the hospital day and packet tag for each).
       - If none are documented, explicitly state: "None documented in the available record."
 
       ### Findings Suggesting Observation / Lower Level of Care
-      - Bullet list of specific facts, weak/quiet hospital days, oral-only care, normal/unacted findings, or non-medical discharge barriers from the chart that suggest Observation or a lower level of care (cite hospital day and source for each).
+      - Bullet list of specific facts, weak/quiet hospital days, oral-only care, normal/unacted findings, or non-medical discharge barriers from the chart that suggest Observation or a lower level of care (cite the hospital day and packet tag for each).
       - If none are documented, explicitly state: "None documented in the available record."
 
       ### Comparison to Official & Payer Documentation
@@ -49,6 +59,30 @@ presets:
       - Identify specific missing pieces of clinical information or documentation that would help fully realize a determination.
       - Highlight especially if 1 or 2 specific missing pieces — if actually present and documented (for example: clarification of expected length of care, clinical risk if discharged, oxygen baseline vs. new need, response to IV therapy, or physician rationale on a weak day) — could support increasing the level of care from Observation to Inpatient.
       - Do not invent missing facts; clearly frame them as items to verify in the chart or clarify with the attending.
+
+  - id: ur_gap_analysis
+    label: UR Gap Analysis
+    primary: false
+    output: ur_gaps
+    description: Pull each gap the UR nurse or denial flagged, then map tagged chart evidence to it (documented, not documented, or unclear). Checked by code.
+    max_tokens: 2000
+    prompt: |
+      UR GAP ANALYSIS. The UR nurse already screened this case with the hospital's licensed screening criteria and wrote down why it did not pass, or the payer stated a denial reason. Those words are in the UR / CASE MANAGEMENT section of the packet (tags UR-xx, plus any UR or case management NOTE-xx in that section).
+
+      Your job:
+      1. List each distinct gap, unmet point, or denial reason stated there. Copy the exact words from the source into "gap" (one point per gap) and put that source's tag in "gap_source". Do not list administrative items (deadlines, P2P scheduling, "please review") as gaps. Do not add gaps that are not written in the UR sources.
+      2. For each gap, search the WHOLE packet (notes, MAR, vitals, labs, day grid) for:
+         - "evidence": chart facts that directly address that gap (something the screen may have missed). Example: the gap says no failed outpatient therapy, and the ED note documents 3 days of oral antibiotics without improvement.
+         - "other_support": other documented clinical risk or hospital-level care relevant to the gap, even if it does not answer it directly.
+         Each item has one "tag" copied exactly from the packet and "text" that restates only what that tagged line says, with its exact values.
+      3. "status": DOCUMENTED only if at least one evidence item directly addresses the gap; NOT_DOCUMENTED if you searched and the chart does not address it; UNCLEAR if the evidence is partial, conflicting, or needs clinical judgment.
+      4. "verify": one short sentence on what the advisor should check in the chart or ask the attending for this gap.
+      If the UR sources state no specific gap, return "gaps": [] and explain in "no_gaps_reason"; otherwise set "no_gaps_reason" to "".
+
+      Never say criteria are met or not met, never recommend a status, and never reproduce screening-criteria wording beyond what the nurse wrote.
+
+      Return ONLY this JSON object, with no other text:
+      {"gaps": [{"gap": "...", "gap_source": "UR-01", "status": "DOCUMENTED", "evidence": [{"text": "...", "tag": "NOTE-03"}], "other_support": [{"text": "...", "tag": "MED-05"}], "verify": "..."}], "no_gaps_reason": ""}
 
   - id: obs_to_inpatient_gaps
     label: Obs → Inpatient Gap Check
@@ -94,7 +128,7 @@ presets:
       - Key acted-on vitals/labs or clinical changes
       - Trajectory / disposition status
 
-      Keep each day to 2–4 crisp bullet points and cite sources. If a day has minimal or no documentation, state that plainly.
+      Keep each day to 2–4 crisp bullet points and cite packet tags. If a day has minimal or no documentation, state that plainly.
 
 p2p_presets:
   - id: p2p_script
@@ -112,7 +146,7 @@ p2p_presets:
         who the patient is, the physician-documented admission reason, the strongest hospital-only care on the later days (exact doses, routes, oxygen, acted-on labs/vitals), and discharge timing (if discharged).
 
       ### Core Clinical Talking Points (By Hospital Day)
-      - 3 to 5 short bullet points highlighting the strongest hospital-level care days with exact values, hospital day numbers, and sources.
+      - 3 to 5 short bullet points highlighting the strongest hospital-level care days with exact values, hospital day numbers, and packet tags.
       - Include verbatim PT/OT assist wording if documented and relevant to safe disposition.
 
       ### Policy / Guideline Framing
@@ -132,7 +166,7 @@ p2p_presets:
       ### Likely Reviewer Questions & Fact-Backed Rebuttals
       - For each anticipated challenge (2 to 4 items), list:
         - **Likely challenge:** The specific question the reviewer will ask (citing the hospital day).
-        - **Best chart-backed response:** 1 to 3 concise spoken sentences citing exact documented facts and sources.
+        - **Best chart-backed response:** 1 to 3 concise spoken sentences citing exact documented facts and packet tags.
 
       ### Honest Vulnerability Check
       - Clearly flag any day or issue where the chart is genuinely weak or lacks documented hospital-level care so the advisor is not caught off guard. Never fabricate support that is not in the record.
@@ -148,7 +182,7 @@ p2p_presets:
       Format your response clearly using these exact headings:
 
       ### Why Hospital Care Was Still Needed
-      - Bullet list of active IV medications, oxygen needs, inability to tolerate oral intake, acted-on abnormal labs/vitals, or medical barriers documented on the day before discharge (cite exact times and sources).
+      - Bullet list of active IV medications, oxygen needs, inability to tolerate oral intake, acted-on abnormal labs/vitals, or medical barriers documented on the day before discharge (cite exact times and packet tags).
 
       ### What Changed on Discharge Day (or Today)
       - Bullet list of what actually resolved or transitioned (e.g., weaned to room air, switched to oral meds, tolerated diet) that made discharge safe only on the later day.
@@ -169,7 +203,7 @@ p2p_presets:
       Format your response clearly using these exact headings:
 
       ### Point-by-Point Rebuttal
-      - Address each part of the denial reason or reviewer argument directly using ONLY documented chart facts (exact hospital days, doses, routes, oxygen flow, acted-on labs/vitals, and sources).
+      - Address each part of the denial reason or reviewer argument directly using ONLY documented chart facts (exact hospital days, doses, routes, oxygen flow, acted-on labs/vitals, and packet tags).
       - Keep each point short and spoken-friendly for a live phone call.
 
       ### Points Not Supported by the Chart
@@ -191,7 +225,7 @@ p2p_presets:
       - 2 to 3 sentences covering patient age/sex (if documented), admission date, physician-documented diagnosis, payer, and length of stay / discharge status.
 
       ### Hospital-Level Care Summary
-      - Chronological bullet summary of the key hospital-only treatments, acted-on labs/vitals, oxygen needs, and clinical trajectory by hospital day (citing exact values and sources).
+      - Chronological bullet summary of the key hospital-only treatments, acted-on labs/vitals, oxygen needs, and clinical trajectory by hospital day (citing exact values and packet tags).
 
       ### Clinical Rationale for Inpatient Level of Care
       - 3 to 5 neutral, objective sentences tying the documented hospital-level care to the applicable attached official/payer documentation, without dramatic adjectives or claims that proprietary criteria were "met."

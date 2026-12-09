@@ -169,8 +169,38 @@ function formatInline(escaped) {
   return escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-function formatAiText(raw) {
+const CITE_GROUP_RE = /\[((?:\s*(?:ENC|UR|NOTE|MED|VIT|LAB)-\d{1,4}\s*[,;]?)+)\]/g;
+const CITE_TAG_RE = /\b(ENC|UR|NOTE|MED|VIT|LAB)-(\d{1,4})\b/g;
+
+function canonicalTag(prefix, num) {
+  return `${prefix}-${String(Number(num)).padStart(2, "0")}`;
+}
+
+function stripCiteTags(text) {
+  return String(text || "")
+    .replace(CITE_GROUP_RE, "")
+    .replace(CITE_TAG_RE, "")
+    .replace(/[ \t]+([.,;:])/g, "$1");
+}
+
+// Escaped text -> citation chips. Verified tags open the chart record; unknown tags are flagged red.
+function formatCites(escaped, cites) {
+  if (!cites) return escaped;
+  const verified = cites.verified || {};
+  return escaped.replace(CITE_GROUP_RE, " $1").replace(CITE_TAG_RE, (_, prefix, num) => {
+    const tag = canonicalTag(prefix, num);
+    const info = verified[tag];
+    if (info) {
+      const title = `${info.label}${info.day ? ` · Day ${info.day}` : ""} — ${info.detail}`;
+      return `<button type="button" class="cite" data-tag="${esc(tag)}" title="${esc(title)}">${esc(tag)}</button>`;
+    }
+    return `<span class="cite bad" data-testid="cite-unknown" title="Not in the patient packet — possible fabricated finding">${esc(tag)} ⚠</span>`;
+  });
+}
+
+function formatAiText(raw, cites = null) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const uncited = new Set((cites && cites.uncited_lines) || []);
   const out = [];
   let inList = false;
   const closeList = () => {
@@ -179,6 +209,9 @@ function formatAiText(raw) {
       inList = false;
     }
   };
+  const fmt = (text) => formatCites(formatInline(esc(text)), cites);
+  const flag = (trimmed) =>
+    uncited.has(trimmed) ? ` class="uncited" title="States a patient finding with no citation tag — verify in the chart"` : "";
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) {
@@ -188,7 +221,7 @@ function formatAiText(raw) {
     const heading = trimmed.match(/^#{1,4}\s+(.*)$/);
     if (heading) {
       closeList();
-      out.push(`<h4>${formatInline(esc(heading[1]))}</h4>`);
+      out.push(`<h4>${fmt(heading[1])}</h4>`);
       continue;
     }
     const bullet = trimmed.match(/^[-*•]\s+(.*)$/);
@@ -197,21 +230,100 @@ function formatAiText(raw) {
         out.push("<ul>");
         inList = true;
       }
-      out.push(`<li>${formatInline(esc(bullet[1]))}</li>`);
+      out.push(`<li${flag(trimmed)}>${fmt(bullet[1])}</li>`);
       continue;
     }
     closeList();
-    out.push(`<p>${formatInline(esc(trimmed))}</p>`);
+    out.push(`<p${flag(trimmed)}>${fmt(trimmed)}</p>`);
   }
   closeList();
   return out.join("") || `<p class="none">No response returned.</p>`;
 }
 
-function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result") {
+function citationBarHtml(cites) {
+  if (!cites) return "";
+  const ok = Object.keys(cites.verified || {}).length;
+  const bad = (cites.unknown || []).length;
+  const unc = (cites.uncited_lines || []).length;
+  const parts = [`<span class="cite-ok">${ok} tag${ok === 1 ? "" : "s"} verified against the patient packet</span>`];
+  if (bad) parts.push(`<span class="cite-badcount">${bad} unknown tag${bad === 1 ? "" : "s"} (${esc(cites.unknown.join(", "))}) — possible fabricated finding</span>`);
+  if (unc) parts.push(`<span class="cite-unc">${unc} line${unc === 1 ? "" : "s"} with values but no citation (highlighted)</span>`);
+  const level = bad ? "bad" : unc ? "warn" : "ok";
+  return `<div class="ai-cite-bar ${level}" data-testid="ai-citation-bar"><strong>Citation check:</strong> ${parts.join(" · ")}</div>`;
+}
+
+function citeChip(tag, info, valid) {
+  if (valid && info) {
+    const title = `${info.label}${info.day ? ` · Day ${info.day}` : ""} — ${info.detail}`;
+    return `<button type="button" class="cite" data-tag="${esc(tag)}" title="${esc(title)}">${esc(tag)}</button>`;
+  }
+  if (!tag) return `<span class="cite bad" data-testid="cite-unknown" title="No citation tag">no tag ⚠</span>`;
+  return `<span class="cite bad" data-testid="cite-unknown" title="Not in the patient packet — possible fabricated finding">${esc(tag)} ⚠</span>`;
+}
+
+function gapItemsHtml(items, heading) {
+  if (!items || !items.length) return "";
+  return `<div class="gap-sub">${esc(heading)}</div><ul class="gap-items">${items
+    .map(
+      (it) => `<li${it.issues.length ? ` class="uncited" title="${esc(it.issues.join("; "))}"` : ""}>${esc(it.text)} ${citeChip(it.tag, it.tag_info, it.valid)}${
+        it.issues.length ? `<div class="gap-issue">⚠ ${esc(it.issues.join("; "))}</div>` : ""
+      }</li>`,
+    )
+    .join("")}</ul>`;
+}
+
+const GAP_STATUS_CLASS = { DOCUMENTED: "documented", NOT_DOCUMENTED: "not-documented", UNCLEAR: "unclear" };
+
+function urGapsHtml(r) {
+  const sm = r.summary;
+  const level = sm.needs_review || sm.possibly_missed ? "warn" : "ok";
+  const bits = [
+    `${sm.total} gap${sm.total === 1 ? "" : "s"}`,
+    `${sm.documented} with chart evidence`,
+    `${sm.not_documented} not documented`,
+    `${sm.unclear} unclear`,
+  ];
+  if (sm.needs_review) bits.push(`<strong>${sm.needs_review} need your review (highlighted)</strong>`);
+  if (sm.possibly_missed) bits.push(`<strong>${sm.possibly_missed} UR line${sm.possibly_missed === 1 ? "" : "s"} possibly missed</strong>`);
+  const bar = `<div class="ai-cite-bar ${level}" data-testid="ur-gap-summary"><strong>UR gap check:</strong> ${bits.join(" · ")}</div>`;
+  const cards = r.gaps
+    .map((g, i) => {
+      const src = g.gap_source ? citeChip(g.gap_source, g.gap_source_info, !!g.gap_source_info) : "";
+      return `<div class="gap-card${g.needs_review ? " needs-review" : ""}" data-testid="ur-gap-card">
+        <div class="gap-head">
+          <span class="gap-num">Gap ${i + 1}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[g.status] || "unclear"}" data-testid="ur-gap-status">${esc(g.status_label)}</span>
+          ${g.needs_review ? `<span class="gap-review">Needs review</span>` : ""}
+        </div>
+        <blockquote class="gap-quote">“${esc(g.gap)}” ${src}</blockquote>
+        ${gapItemsHtml(g.evidence, "Chart evidence addressing this gap")}
+        ${gapItemsHtml(g.other_support, "Other documented support")}
+        ${g.verify ? `<div class="gap-verify"><strong>Verify:</strong> ${esc(g.verify)}</div>` : ""}
+        ${g.issues.length ? `<ul class="gap-issues">${g.issues.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    })
+    .join("");
+  const none = r.gaps.length
+    ? ""
+    : `<p class="none">${esc(r.no_gaps_reason || "No specific gap was stated in the UR sources.")}</p>`;
+  const missed = r.possibly_missed.length
+    ? `<div class="gap-card needs-review" data-testid="ur-gap-missed"><div class="gap-head"><span class="gap-num">Possibly missed</span></div>
+        <p class="small">These lines in the UR sources read like a gap or denial reason, but the AI did not address them:</p>
+        <ul class="gap-items">${r.possibly_missed.map((m) => `<li>“${esc(m.text)}” ${citeChip(m.tag, null, false).replace(" ⚠", "")}</li>`).join("")}</ul>
+      </div>`
+    : "";
+  return `${bar}<div class="ai-body">${none}${cards}${missed}</div>`;
+}
+
+function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result", caseId = null) {
   const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
   const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
   const officialText = officialTitles.length ? officialTitles.join(", ") : "None loaded";
   const payerText = payerTitles.length ? payerTitles.join(", ") : `None on file yet for ${payerName}`;
+  const pk = res.packet;
+  const packetText = pk
+    ? ` · <span title="${esc(pk.notes_omitted.length ? `Left out: ${pk.notes_omitted.join("; ")}` : "All notes included")}">Notes: ${pk.notes_included.length} included${pk.notes_omitted.length ? `, ${pk.notes_omitted.length} left out for length` : ""}</span>`
+    : "";
   const flagsHtml =
     res.rule_flags && res.rule_flags.length
       ? `<div class="ai-flags" data-testid="ai-rule-flags"><strong>Safety check flags (${res.rule_flags.length}):</strong><ul>${res.rule_flags
@@ -223,15 +335,26 @@ function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-resul
       <span class="ai-result-title">${esc(res.title)}</span>
       ${res.model ? `<span class="small muted">${esc(res.model)}</span>` : ""}
       <span class="spacer"></span>
-      <button class="btn small" type="button" data-ai-copy>Copy</button>
+      <button class="btn small" type="button" data-ai-copy title="Copies the text without citation tags">Copy</button>
     </div>
-    <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}</div>
+    <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}${packetText}</div>
     <div class="ai-notice">${esc(noticeText)}</div>
-    <div class="ai-body">${formatAiText(res.answer)}</div>
+    ${
+      res.ur_gaps
+        ? urGapsHtml(res.ur_gaps)
+        : res.ur_gaps_error
+          ? `<div class="ai-cite-bar bad">${esc(res.ur_gaps_error)} The raw answer is shown below and was not checked.</div><div class="ai-body">${formatAiText(res.answer)}</div>`
+          : `${citationBarHtml(res.citations)}<div class="ai-body">${formatAiText(res.answer, res.citations)}</div>`
+    }
     ${flagsHtml}
   </div>`;
   const copyBtn = outEl.querySelector("[data-ai-copy]");
-  if (copyBtn) copyBtn.addEventListener("click", () => copyText(res.answer));
+  if (copyBtn) copyBtn.addEventListener("click", () => copyText(stripCiteTags(res.answer)));
+  if (caseId) {
+    outEl.querySelectorAll(".cite[data-tag]").forEach((el) =>
+      el.addEventListener("click", () => openTagSource(caseId, el.dataset.tag)),
+    );
+  }
 }
 
 // ------------------------------------------------------------------ day grid
@@ -315,6 +438,22 @@ async function openSource(caseId, ids, index = 0) {
   body.querySelectorAll("[data-src-tab]").forEach((b) =>
     b.addEventListener("click", () => openSource(caseId, ids, Number(b.dataset.srcTab))),
   );
+}
+
+async function openTagSource(caseId, tag) {
+  const body = document.getElementById("source-body");
+  document.getElementById("source-title").textContent = tag;
+  body.innerHTML = `<p class="muted">Loading…</p>`;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const s = await api(`/api/cases/${caseId}/packet-tags/${encodeURIComponent(tag)}`);
+    document.getElementById("source-title").textContent = `${s.tag} · ${s.label}`;
+    body.innerHTML = `<div class="src-meta">${s.day ? `Day ${s.day} · ` : ""}${esc(fmtTime(s.datetime || ""))} · ${esc(s.kind)}</div>
+      <p style="margin-bottom:10px"><strong>${esc(s.detail)}</strong></p>
+      <div class="src-text" data-testid="source-text">${esc(s.text)}</div>`;
+  } catch (e) {
+    body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
 }
 
 function wireFactLinks(root, caseId) {
@@ -779,6 +918,7 @@ async function renderReview(id) {
         b.payer,
         "AI suggestion (unchecked) — verify every detail against the checked chart above before entering a decision.",
         "ai-result",
+        id,
       );
     } catch (ex) {
       const msg = (ex && ex.message) || "Could not reach the AI server.";
@@ -983,6 +1123,7 @@ async function renderCall(id) {
         b.payer,
         "Unchecked AI talking points — verify every number, day, and source with search before saying it on the call.",
         "p2p-ai-result",
+        id,
       );
     } catch (ex) {
       const msg = (ex && ex.message) || "Could not reach the AI server.";

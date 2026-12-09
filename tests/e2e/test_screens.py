@@ -213,6 +213,18 @@ def test_monitoring_pill_in_queue(page: Page) -> None:
     expect(page.locator("[data-testid=queue-table]")).to_contain_text("Monitoring")
 
 
+def test_physiologic_scores_card(page: Page) -> None:
+    create_testset_case(page, "c06")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card).to_contain_text("No AKI stage by in-stay creatinine rise")
+    expect(card).to_contain_text("down from 3.4")
+    expect(card).to_contain_text("would be KDIGO stage 1")
+    card.screenshot(path="test-results/screens/15_scores.png")
+    # The card itself fits a phone-width window (the table scrolls inside its own wrapper if needed).
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})

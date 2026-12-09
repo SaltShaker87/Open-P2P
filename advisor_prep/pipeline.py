@@ -26,6 +26,7 @@ from advisor_prep.models import (
 )
 from advisor_prep.payers import resolve_payer
 from advisor_prep.rules.engine import CaseContext, RuleEngine
+from advisor_prep.scores import Scores, compute_scores
 from advisor_prep.timeline import hospital_day, midnights_passed
 
 
@@ -52,6 +53,7 @@ class Brief(BaseModel):
     physician_dx: list[str] = Field(default_factory=list)
     physician_phrases: list[str] = Field(default_factory=list)
     extraction_errors: list[str] = Field(default_factory=list)
+    scores: Scores = Field(default_factory=Scores)
 
     def fact(self, fact_id: str) -> Fact | None:
         return next((f for f in self.facts if f.fact_id == fact_id), None)
@@ -277,4 +279,5 @@ def build_brief(
         physician_dx=sorted(physician_dx),
         physician_phrases=sorted(physician_phrases),
         extraction_errors=list(getattr(extractor, "errors", [])),
+        scores=compute_scores(bundle),
     )

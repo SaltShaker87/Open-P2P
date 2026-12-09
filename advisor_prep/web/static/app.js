@@ -357,6 +357,32 @@ function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-resul
   }
 }
 
+// ------------------------------------------------------------------ physiologic scores
+
+function scoreCell(sc) {
+  if (!sc) return `<td class="muted small">—</td>`;
+  const comps = sc.components
+    .map((c) => `${c.name} ${c.value}${c.points === null || c.points === undefined ? "" : ` (${c.points})`}`)
+    .join(" · ");
+  return `<td><strong>${esc(sc.label)}</strong>${sc.at ? ` <span class="muted small">${esc(fmtTime(sc.at).slice(11))}</span>` : ""}
+    ${sc.band ? `<div class="small">Risk band: ${esc(sc.band)}</div>` : ""}
+    ${sc.note ? `<div class="small">${esc(sc.note)}</div>` : ""}
+    <div class="small muted score-comps">${esc(comps)}</div></td>`;
+}
+
+function scoresHtml(sc) {
+  if (!sc || (!sc.news2.length && !sc.kdigo.length && !sc.notes.length)) return "";
+  const days = [...new Set([...sc.news2, ...sc.kdigo].map((x) => x.day))].sort((a, b) => a - b);
+  const rows = days
+    .map((d) => `<tr><th>Day ${d}</th>${scoreCell(sc.news2.find((x) => x.day === d))}${scoreCell(sc.kdigo.find((x) => x.day === d))}</tr>`)
+    .join("");
+  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Physiologic scores by day</h2>
+    <p class="small muted" style="margin-bottom:8px">Calculated by code from charted rows. NEWS2 (RCP 2017, SpO2 scale 1): highest set each day; “≥” means some inputs were not charted. KDIGO AKI: creatinine criteria only, compared with earlier in-stay results.</p>
+    ${rows ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>NEWS2</th><th>AKI (KDIGO)</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    ${sc.notes.length ? `<ul class="small scores-notes">${sc.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+  </section>`;
+}
+
 // ------------------------------------------------------------------ day grid
 
 function statsText(learning, link) {
@@ -820,6 +846,7 @@ async function renderReview(id) {
     <div class="stack" style="margin-top:14px">
       ${sectionCard(s.lead, { references: c.references, id: "lead" })}
       <section class="card"><h2 style="margin-bottom:8px">Day grid</h2>${gridHtml(b.grid, { learning: c.learning })}</section>
+      ${scoresHtml(b.scores)}
       <div class="cols">
         ${sectionCard(s.supporting_inpatient)}
         ${sectionCard(s.supporting_lower)}

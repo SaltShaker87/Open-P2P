@@ -17,6 +17,7 @@ from typing import Any
 
 from advisor_prep.extract.structured import mar_quote
 from advisor_prep.models import Category, ChartBundle, Document, Fact, MedAdmin, Observation, Sentence
+from advisor_prep.scores import ScoreComponent, Scores
 from advisor_prep.timeline import fmt_dt, hospital_day
 
 MAX_NOTES_CHARS = 24_000
@@ -135,8 +136,9 @@ def _trim(text: str, limit: int) -> str:
 
 
 class _Builder:
-    def __init__(self, bundle: ChartBundle, facts: list[Fact]):
+    def __init__(self, bundle: ChartBundle, facts: list[Fact], extra_obs_ids: set[str] | None = None):
         self.bundle = bundle
+        self.extra_obs_ids = extra_obs_ids or set()
         self.arrival = bundle.encounter.arrival
         self.facts = facts
         self.registry: dict[str, TagInfo] = {}
@@ -221,6 +223,7 @@ class _Builder:
         for f in self.facts:
             if f.source.kind in ("flowsheet", "lab") and f.source.ref_id in self.obs_by_id:
                 wanted.add(f.source.ref_id)
+        wanted |= {i for i in self.extra_obs_ids if i in self.obs_by_id}
         vit_n = lab_n = 0
         for o in sorted((self.obs_by_id[i] for i in wanted), key=lambda o: (o.datetime, o.obs_id)):
             if o.kind == "lab":
@@ -377,7 +380,8 @@ def build_packet(
     """Assemble the tagged patient packet from the gathered chart and the checked brief."""
     facts: list[Fact] = list(brief.facts)
     by_id = {f.fact_id: f for f in facts}
-    b = _Builder(bundle, facts)
+    scores: Scores = getattr(brief, "scores", None) or Scores()
+    b = _Builder(bundle, facts, scores.obs_ids())
     e = bundle.encounter
     h = brief.secondary.header
     parts: list[str] = []
@@ -520,6 +524,9 @@ def build_packet(
         lab_lines.append("No lab results available.")
     parts.append("\n".join(lab_lines))
 
+    # 5b. Physiologic scores calculated by code
+    parts.append(_scores_section(scores, b))
+
     # 6. Medications: high-acuity dose by dose; oral and other meds collapsed
     hi = [g for g in b.med_groups if g["hi"]]
     lo = [g for g in b.med_groups if not g["hi"]]
@@ -578,6 +585,42 @@ def tag_source_text(info: TagInfo, bundle: ChartBundle) -> str:
         admins = {a.admin_id: a for a in bundle.med_admins}
         return "\n".join(mar_quote(admins[i]) for i in info.ref_ids if i in admins) or info.detail
     return info.detail
+
+
+def _scores_section(scores: Scores, b: _Builder) -> str:
+    lines = ["=== CLINICAL SCORES (CALCULATED BY CODE FROM THE TAGGED ROWS; DO NOT RECALCULATE) ==="]
+
+    def comp_text(c: ScoreComponent) -> str:
+        tag = f" {b.use(b.obs_tag[c.obs_id])}" if c.obs_id and c.obs_id in b.obs_tag else ""
+        pts = f" ({c.points})" if c.points is not None else ""
+        return f"{c.name} {c.value}{pts}{tag}"
+
+    if scores.news2:
+        lines.append(
+            "NEWS2 (Royal College of Physicians 2017, SpO2 scale 1), highest set per day. Points in parentheses. "
+            '"≥" means some inputs were not charted (they count 0), so the true score is at least this.'
+        )
+        for s in scores.news2:
+            band = f" | published risk band: {s.band}" if s.band else ""
+            comps = " · ".join(comp_text(c) for c in s.components)
+            lines.append(f"- Day {s.day} {s.at:%m/%d %H:%M}: {s.label}{band} — {comps}")
+    else:
+        lines.append(
+            "NEWS2: not calculated (see note below)." if scores.notes else "NEWS2: no vital sign rows available."
+        )
+    if scores.kdigo:
+        lines.append(
+            "KDIGO AKI stage, serum creatinine criteria only (urine output not used). Compared with the lowest "
+            "earlier in-stay result within 7 days and within 48 hours; pre-admission baseline not available."
+        )
+        for s in scores.kdigo:
+            note = f" ({s.note})" if s.note else ""
+            comps = " · ".join(comp_text(c) for c in s.components)
+            lines.append(f"- Day {s.day} {s.at:%m/%d %H:%M}: {s.label}{note} — {comps}")
+    else:
+        lines.append("KDIGO AKI stage: fewer than two creatinine results, not calculated.")
+    lines.extend(f"Note: {n}" for n in scores.notes)
+    return "\n".join(lines)
 
 
 def _p2p_sections(brief: Any, b: _Builder, by_id: dict[str, Fact]) -> list[str]:

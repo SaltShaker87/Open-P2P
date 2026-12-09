@@ -71,7 +71,7 @@ def test_packet_keeps_late_days_and_condenses_rows() -> None:
     assert "Day 7:" in p.text
     assert "HR 141 at" in p.text
     # Hundreds of vitals collapse to one worst value per kind per day.
-    assert len([t for t in p.tags if t.startswith("VIT")]) < 40
+    assert len([t for t in p.tags if t.startswith("VIT")]) < 60  # ~450 rows in
     # Creatinine shows deltas from the first result; never-abnormal labs show only the latest value.
     assert "2.3 mg/dL (H) (up from 1.1 on Day 1)" in p.text
     assert "Never flagged abnormal (latest result): Sodium 138 mmol/L" in p.text

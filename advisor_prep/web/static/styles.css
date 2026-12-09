@@ -512,6 +512,13 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
 .gap-issue { font-size: 12px; color: var(--mod-ink); }
 .gap-verify { font-size: 13px; margin-top: 6px; }
 .gap-issues { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 12px; color: var(--mod-ink); }
+.table-wrap { overflow-x: auto; }
+.scores-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.scores-table th, .scores-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+.scores-table thead th { border-top: 0; font-size: 12px; color: var(--muted); }
+.scores-table tbody th { white-space: nowrap; }
+.score-comps { margin-top: 2px; }
+.scores-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .ai-flags {
   padding: 9px 14px; font-size: 13px; background: var(--weak-bg); color: var(--weak-ink);
   border-top: 1px solid var(--danger-line);

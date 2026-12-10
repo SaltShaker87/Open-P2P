@@ -169,8 +169,38 @@ function formatInline(escaped) {
   return escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-function formatAiText(raw) {
+const CITE_GROUP_RE = /\[((?:\s*(?:ENC|UR|NOTE|MED|VIT|LAB)-\d{1,4}\s*[,;]?)+)\]/g;
+const CITE_TAG_RE = /\b(ENC|UR|NOTE|MED|VIT|LAB)-(\d{1,4})\b/g;
+
+function canonicalTag(prefix, num) {
+  return `${prefix}-${String(Number(num)).padStart(2, "0")}`;
+}
+
+function stripCiteTags(text) {
+  return String(text || "")
+    .replace(CITE_GROUP_RE, "")
+    .replace(CITE_TAG_RE, "")
+    .replace(/[ \t]+([.,;:])/g, "$1");
+}
+
+// Escaped text -> citation chips. Verified tags open the chart record; unknown tags are flagged red.
+function formatCites(escaped, cites) {
+  if (!cites) return escaped;
+  const verified = cites.verified || {};
+  return escaped.replace(CITE_GROUP_RE, " $1").replace(CITE_TAG_RE, (_, prefix, num) => {
+    const tag = canonicalTag(prefix, num);
+    const info = verified[tag];
+    if (info) {
+      const title = `${info.label}${info.day ? ` · Day ${info.day}` : ""} — ${info.detail}`;
+      return `<button type="button" class="cite" data-tag="${esc(tag)}" title="${esc(title)}">${esc(tag)}</button>`;
+    }
+    return `<span class="cite bad" data-testid="cite-unknown" title="Not in the patient packet — possible fabricated finding">${esc(tag)} ⚠</span>`;
+  });
+}
+
+function formatAiText(raw, cites = null) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const uncited = new Set((cites && cites.uncited_lines) || []);
   const out = [];
   let inList = false;
   const closeList = () => {
@@ -179,6 +209,9 @@ function formatAiText(raw) {
       inList = false;
     }
   };
+  const fmt = (text) => formatCites(formatInline(esc(text)), cites);
+  const flag = (trimmed) =>
+    uncited.has(trimmed) ? ` class="uncited" title="States a patient finding with no citation tag — verify in the chart"` : "";
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) {
@@ -188,7 +221,7 @@ function formatAiText(raw) {
     const heading = trimmed.match(/^#{1,4}\s+(.*)$/);
     if (heading) {
       closeList();
-      out.push(`<h4>${formatInline(esc(heading[1]))}</h4>`);
+      out.push(`<h4>${fmt(heading[1])}</h4>`);
       continue;
     }
     const bullet = trimmed.match(/^[-*•]\s+(.*)$/);
@@ -197,21 +230,185 @@ function formatAiText(raw) {
         out.push("<ul>");
         inList = true;
       }
-      out.push(`<li>${formatInline(esc(bullet[1]))}</li>`);
+      out.push(`<li${flag(trimmed)}>${fmt(bullet[1])}</li>`);
       continue;
     }
     closeList();
-    out.push(`<p>${formatInline(esc(trimmed))}</p>`);
+    out.push(`<p${flag(trimmed)}>${fmt(trimmed)}</p>`);
   }
   closeList();
   return out.join("") || `<p class="none">No response returned.</p>`;
 }
 
-function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result") {
+function citationBarHtml(cites) {
+  if (!cites) return "";
+  const ok = Object.keys(cites.verified || {}).length;
+  const bad = (cites.unknown || []).length;
+  const unc = (cites.uncited_lines || []).length;
+  const parts = [`<span class="cite-ok">${ok} tag${ok === 1 ? "" : "s"} verified against the patient packet</span>`];
+  if (bad) parts.push(`<span class="cite-badcount">${bad} unknown tag${bad === 1 ? "" : "s"} (${esc(cites.unknown.join(", "))}) — possible fabricated finding</span>`);
+  if (unc) parts.push(`<span class="cite-unc">${unc} line${unc === 1 ? "" : "s"} with values but no citation (highlighted)</span>`);
+  const level = bad ? "bad" : unc ? "warn" : "ok";
+  return `<div class="ai-cite-bar ${level}" data-testid="ai-citation-bar"><strong>Citation check:</strong> ${parts.join(" · ")}</div>`;
+}
+
+function citeChip(tag, info, valid) {
+  if (valid && info) {
+    const title = `${info.label}${info.day ? ` · Day ${info.day}` : ""} — ${info.detail}`;
+    return `<button type="button" class="cite" data-tag="${esc(tag)}" title="${esc(title)}">${esc(tag)}</button>`;
+  }
+  if (!tag) return `<span class="cite bad" data-testid="cite-unknown" title="No citation tag">no tag ⚠</span>`;
+  return `<span class="cite bad" data-testid="cite-unknown" title="Not in the patient packet — possible fabricated finding">${esc(tag)} ⚠</span>`;
+}
+
+function gapItemsHtml(items, heading) {
+  if (!items || !items.length) return "";
+  return `<div class="gap-sub">${esc(heading)}</div><ul class="gap-items">${items
+    .map(
+      (it) => `<li${it.issues.length ? ` class="uncited" title="${esc(it.issues.join("; "))}"` : ""}>${esc(it.text)} ${citeChip(it.tag, it.tag_info, it.valid)}${
+        it.issues.length ? `<div class="gap-issue">⚠ ${esc(it.issues.join("; "))}</div>` : ""
+      }</li>`,
+    )
+    .join("")}</ul>`;
+}
+
+const GAP_STATUS_CLASS = { DOCUMENTED: "documented", NOT_DOCUMENTED: "not-documented", UNCLEAR: "unclear" };
+
+function urGapsHtml(r) {
+  const sm = r.summary;
+  const level = sm.needs_review || sm.possibly_missed ? "warn" : "ok";
+  const bits = [
+    `${sm.total} gap${sm.total === 1 ? "" : "s"}`,
+    `${sm.documented} with chart evidence`,
+    `${sm.not_documented} not documented`,
+    `${sm.unclear} unclear`,
+  ];
+  if (sm.needs_review) bits.push(`<strong>${sm.needs_review} need your review (highlighted)</strong>`);
+  if (sm.possibly_missed) bits.push(`<strong>${sm.possibly_missed} UR line${sm.possibly_missed === 1 ? "" : "s"} possibly missed</strong>`);
+  const bar = `<div class="ai-cite-bar ${level}" data-testid="ur-gap-summary"><strong>UR gap check:</strong> ${bits.join(" · ")}</div>`;
+  const cards = r.gaps
+    .map((g, i) => {
+      const src = g.gap_source ? citeChip(g.gap_source, g.gap_source_info, !!g.gap_source_info) : "";
+      return `<div class="gap-card${g.needs_review ? " needs-review" : ""}" data-testid="ur-gap-card">
+        <div class="gap-head">
+          <span class="gap-num">Gap ${i + 1}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[g.status] || "unclear"}" data-testid="ur-gap-status">${esc(g.status_label)}</span>
+          ${g.needs_review ? `<span class="gap-review">Needs review</span>` : ""}
+        </div>
+        <blockquote class="gap-quote">“${esc(g.gap)}” ${src}</blockquote>
+        ${gapItemsHtml(g.evidence, "Chart evidence addressing this gap")}
+        ${gapItemsHtml(g.other_support, "Other documented support")}
+        ${g.verify ? `<div class="gap-verify"><strong>Verify:</strong> ${esc(g.verify)}</div>` : ""}
+        ${g.issues.length ? `<ul class="gap-issues">${g.issues.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    })
+    .join("");
+  const none = r.gaps.length
+    ? ""
+    : `<p class="none">${esc(r.no_gaps_reason || "No specific gap was stated in the UR sources.")}</p>`;
+  const missed = r.possibly_missed.length
+    ? `<div class="gap-card needs-review" data-testid="ur-gap-missed"><div class="gap-head"><span class="gap-num">Possibly missed</span></div>
+        <p class="small">These lines in the UR sources read like a gap or denial reason, but the AI did not address them:</p>
+        <ul class="gap-items">${r.possibly_missed.map((m) => `<li>“${esc(m.text)}” ${citeChip(m.tag, null, false).replace(" ⚠", "")}</li>`).join("")}</ul>
+      </div>`
+    : "";
+  return `${bar}<div class="ai-body">${none}${cards}${missed}</div>`;
+}
+
+const MAP_TIMING = { at_admission: "by the admission decision", later: "written later", unknown: "timing unknown" };
+
+function timingChip(timing) {
+  if (!timing) return "";
+  return `<span class="map-timing ${esc(timing)}" data-testid="map-timing">${esc(MAP_TIMING[timing] || timing)}</span>`;
+}
+
+function aiMedicareMapHtml(r) {
+  const sm = r.summary;
+  const level = sm.needs_review ? "warn" : "ok";
+  const bits = [`${sm.total} items`, `${sm.documented} documented`, `${sm.not_documented} not documented`, `${sm.unclear} unclear`];
+  if (sm.needs_review) bits.push(`<strong>${sm.needs_review} need your review (highlighted)</strong>`);
+  const bar = `<div class="ai-cite-bar ${level}" data-testid="map-ai-summary"><strong>Evidence map check:</strong> ${bits.join(" · ")}</div>`;
+  const cards = r.items
+    .map((i) => {
+      const quotes = i.evidence.length
+        ? `<ul class="gap-items">${i.evidence
+            .map(
+              (e) => `<li${e.issues.length ? ` class="uncited"` : ""}>“${esc(e.quote)}” ${citeChip(e.tag, e.tag_info, e.valid)} ${e.valid ? timingChip(e.timing) : ""}${
+                e.issues.length ? `<div class="gap-issue">⚠ ${esc(e.issues.join("; "))}</div>` : ""
+              }</li>`,
+            )
+            .join("")}</ul>`
+        : "";
+      return `<div class="gap-card${i.needs_review ? " needs-review" : ""}" data-testid="map-ai-item">
+        <div class="gap-head">
+          <span class="gap-num">${esc(i.title)}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[i.status] || "unclear"}" data-testid="map-ai-status">${esc(i.status_label)}</span>
+          ${i.needs_review ? `<span class="gap-review">Needs review</span>` : ""}
+          <span class="small muted">${esc(i.basis)}</span>
+        </div>
+        ${quotes}
+        ${i.verify ? `<div class="gap-verify"><strong>Verify:</strong> ${esc(i.verify)}</div>` : ""}
+        ${i.issues.length ? `<ul class="gap-issues">${i.issues.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    })
+    .join("");
+  const extra = r.extra_items.length
+    ? `<p class="small muted">Ignored items the checklist does not ask for: ${esc(r.extra_items.join(", "))}.</p>`
+    : "";
+  return `${bar}<div class="ai-body">${cards}${extra}</div>`;
+}
+
+function mapEvidenceHtml(e) {
+  if (e.context) return `<li class="map-context">${esc(e.text)}</li>`;
+  // Notes are shown as the exact quote; MAR, flowsheet and encounter rows as the checked statement.
+  const isNote = !!(e.doc_id && e.quote);
+  const main = isNote ? `“${esc(e.quote)}”` : esc(e.text);
+  const link =
+    e.fact_ids && e.fact_ids.length
+      ? `<span class="factlink" role="button" tabindex="0" data-facts="${esc(e.fact_ids.join(","))}">${main}</span>`
+      : e.doc_id
+        ? `<span class="doclink" role="button" tabindex="0" data-doc="${esc(e.doc_id)}" data-quote="${esc(e.quote)}">${main}</span>`
+        : main;
+  const who = e.practitioner === false ? ` <span class="map-flag">not a practitioner's note</span>` : "";
+  const src = [isNote ? e.text : "", e.source_label, e.day ? `Day ${e.day}` : ""].filter(Boolean).join(" · ");
+  return `<li><div>${link}</div><div class="map-ev-meta">${esc(src)} ${timingChip(e.timing)}${who}</div></li>`;
+}
+
+function medicareMapHtml(m) {
+  if (!m) return "";
+  const items = m.items
+    .map(
+      (i) => `<div class="map-item" data-testid="map-item" data-item="${esc(i.id)}">
+        <div class="gap-head"><span class="gap-num">${esc(i.title)}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[i.status] || "unclear"}" data-testid="map-status">${esc(i.status_label)}</span>
+          <span class="small muted">${esc(i.basis)}</span></div>
+        ${i.evidence.length ? `<ul class="map-evidence">${i.evidence.map(mapEvidenceHtml).join("")}</ul>` : ""}
+        ${i.note ? `<div class="small muted">${esc(i.note)}</div>` : ""}
+      </div>`,
+    )
+    .join("");
+  const ma = m.ma_points.length
+    ? `<h3 class="scores-sub">Medicare Advantage call points</h3><ul class="section-list small" data-testid="ma-points">${m.ma_points
+        .map((p) => `<li>${esc(p.text)} <span class="muted">(${esc(p.basis)})</span></li>`)
+        .join("")}</ul>`
+    : "";
+  const sources = `42 CFR 412.3 and MBPM Ch. 1 §10${m.payer_type === "medicare_advantage" ? ", plus CMS-4201-F for Medicare Advantage" : ""}`;
+  return `<section class="card" data-testid="medicare-map"><h2 style="margin-bottom:4px">Medicare evidence map</h2>
+    <p class="small muted" style="margin-bottom:8px">Built by code from a checklist taken from public federal text (${esc(sources)}). It shows what the chart documents and when; it makes no determination. Run <strong>Medicare Evidence Map</strong> in the AI panel to have the notes read for each item; code checks every quote.</p>
+    <ul class="section-list small map-timeline" data-testid="map-timeline">${m.timeline.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    ${items}${ma}
+  </section>`;
+}
+
+function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result", caseId = null) {
   const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
   const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
   const officialText = officialTitles.length ? officialTitles.join(", ") : "None loaded";
   const payerText = payerTitles.length ? payerTitles.join(", ") : `None on file yet for ${payerName}`;
+  const pk = res.packet;
+  const packetText = pk
+    ? ` · <span title="${esc(pk.notes_omitted.length ? `Left out: ${pk.notes_omitted.join("; ")}` : "All notes included")}">Notes: ${pk.notes_included.length} included${pk.notes_omitted.length ? `, ${pk.notes_omitted.length} left out for length` : ""}</span>`
+    : "";
   const flagsHtml =
     res.rule_flags && res.rule_flags.length
       ? `<div class="ai-flags" data-testid="ai-rule-flags"><strong>Safety check flags (${res.rule_flags.length}):</strong><ul>${res.rule_flags
@@ -223,15 +420,110 @@ function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-resul
       <span class="ai-result-title">${esc(res.title)}</span>
       ${res.model ? `<span class="small muted">${esc(res.model)}</span>` : ""}
       <span class="spacer"></span>
-      <button class="btn small" type="button" data-ai-copy>Copy</button>
+      <button class="btn small" type="button" data-ai-copy title="Copies the text without citation tags">Copy</button>
     </div>
-    <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}</div>
+    <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}${packetText}</div>
     <div class="ai-notice">${esc(noticeText)}</div>
-    <div class="ai-body">${formatAiText(res.answer)}</div>
+    ${
+      res.medicare_map
+        ? aiMedicareMapHtml(res.medicare_map)
+        : res.medicare_map_error
+          ? `<div class="ai-cite-bar bad">${esc(res.medicare_map_error)} The raw answer is shown below and was not checked.</div><div class="ai-body">${formatAiText(res.answer)}</div>`
+          : res.ur_gaps
+        ? urGapsHtml(res.ur_gaps)
+        : res.ur_gaps_error
+          ? `<div class="ai-cite-bar bad">${esc(res.ur_gaps_error)} The raw answer is shown below and was not checked.</div><div class="ai-body">${formatAiText(res.answer)}</div>`
+          : `${citationBarHtml(res.citations)}<div class="ai-body">${formatAiText(res.answer, res.citations)}</div>`
+    }
     ${flagsHtml}
   </div>`;
   const copyBtn = outEl.querySelector("[data-ai-copy]");
-  if (copyBtn) copyBtn.addEventListener("click", () => copyText(res.answer));
+  if (copyBtn) copyBtn.addEventListener("click", () => copyText(stripCiteTags(res.answer)));
+  if (caseId) {
+    outEl.querySelectorAll(".cite[data-tag]").forEach((el) =>
+      el.addEventListener("click", () => openTagSource(caseId, el.dataset.tag)),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ physiologic scores
+
+function scoreCell(sc) {
+  if (!sc) return `<td class="muted small">—</td>`;
+  const comps = sc.components
+    .map((c) => `${c.name} ${c.value}${c.points === null || c.points === undefined ? "" : ` (${c.at_least ? "≥ " : ""}${c.points})`}`)
+    .join(" · ");
+  return `<td><strong>${esc(sc.label)}</strong>${sc.at ? ` <span class="muted small">${esc(fmtTime(sc.at).slice(11))}</span>` : ""}
+    ${sc.band ? `<div class="small">Risk band: ${esc(sc.band)}</div>` : ""}
+    ${sc.note ? `<div class="small">${esc(sc.note)}</div>` : ""}
+    <div class="small muted score-comps">${esc(comps)}</div></td>`;
+}
+
+function flagsHtml(sc) {
+  const flags = sc.flags || [];
+  const notDrawn = sc.flags_not_drawn || [];
+  const rows = flags
+    .map(
+      (f) => `<tr data-testid="lab-flag"><th>Day ${f.day}</th>
+        <td><strong>${esc(f.label)}</strong> <span class="muted small">${esc(fmtTime(f.at).slice(11))}</span>
+          ${f.note ? `<div class="small">${esc(f.note)}</div>` : ""}</td>
+        <td>${esc(f.threshold)}<div class="small muted">${esc(f.basis)}</div></td></tr>`,
+    )
+    .join("");
+  const table = rows
+    ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>Result</th><th>Cutoff and source</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p class="small">None of the checked results crossed a listed cutoff, and none were marked critical by the lab.</p>`;
+  const missing = notDrawn.length
+    ? `<p class="small muted">Not in the gathered record (so not shown as normal): ${esc(notDrawn.join(", "))}.</p>`
+    : "";
+  return `<h3 class="scores-sub">Lab threshold flags</h3>${table}${missing}`;
+}
+
+function conditionScoresHtml(sc) {
+  const list = sc.condition || [];
+  if (!list.length) return "";
+  const known = (c) => c.points !== null && c.points !== undefined;
+  const pts = (c) => (known(c) ? ` (${c.at_least ? "≥ " : ""}${c.points})` : "");
+  const block = (cs) => {
+    const shown = cs.components.filter((c) => known(c) || c.info);
+    const missing = cs.components.filter((c) => !known(c) && !c.info);
+    return `<div class="cond-score" data-testid="condition-score">
+      <div><strong>${esc(cs.label)}</strong>${cs.band ? ` <span class="small">· ${esc(cs.band)}</span>` : ""}</div>
+      <div class="small muted">${esc(cs.basis)}</div>
+      ${shown.length ? `<ul class="small cond-comps">${shown.map((c) => `<li>${esc(c.name)}: ${esc(c.value)}${esc(pts(c))}</li>`).join("")}</ul>` : ""}
+      ${missing.length ? `<div class="small muted">Unknown, not counted as normal: ${esc(missing.map((c) => c.name).join(", "))}.</div>` : ""}
+      ${cs.note ? `<div class="small muted">${esc(cs.note)}</div>` : ""}
+    </div>`;
+  };
+  const groups = [...new Set(list.map((cs) => cs.condition))];
+  return groups
+    .map((cond) => {
+      const items = list.filter((cs) => cs.condition === cond);
+      const first = items[0];
+      const dx = first.dx_quote ? ` Documented: “${esc(first.dx_quote)}”` : "";
+      return `<h3 class="scores-sub">${esc(cond.charAt(0).toUpperCase() + cond.slice(1))} scores</h3>
+        <p class="small muted">Shown because a physician documented ${esc(cond)}; ${esc(first.window)}.${dx}</p>
+        ${items.map(block).join("")}`;
+    })
+    .join("");
+}
+
+function scoresHtml(sc) {
+  const sofa = sc ? sc.sofa || [] : [];
+  const hasAny = sc && (sc.news2.length || sc.kdigo.length || sofa.length || sc.notes.length || (sc.flags || []).length || (sc.condition || []).length);
+  if (!hasAny) return "";
+  const days = [...new Set([...sc.news2, ...sc.kdigo, ...sofa].map((x) => x.day))].sort((a, b) => a - b);
+  const cell = (list, d) => scoreCell(list.find((x) => x.day === d));
+  const rows = days
+    .map((d) => `<tr><th>Day ${d}</th>${cell(sc.news2, d)}${sofa.length ? cell(sofa, d) : ""}${cell(sc.kdigo, d)}</tr>`)
+    .join("");
+  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Clinical scores and lab flags</h2>
+    <p class="small muted" style="margin-bottom:8px">Calculated by code from charted rows. NEWS2 (RCP 2017, SpO2 scale 1): highest set each day; “≥” means some inputs were not charted. SOFA (Sepsis-3 organ dysfunction score): worst value of each organ system each day; renal uses creatinine only. KDIGO AKI: creatinine criteria only, compared with earlier in-stay results. Lab flags: worst result past each published cutoff.</p>
+    ${rows ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>NEWS2</th>${sofa.length ? "<th>SOFA</th>" : ""}<th>AKI (KDIGO)</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    ${sc.notes.length ? `<ul class="small scores-notes">${sc.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${conditionScoresHtml(sc)}
+    ${flagsHtml(sc)}
+  </section>`;
 }
 
 // ------------------------------------------------------------------ day grid
@@ -317,13 +609,46 @@ async function openSource(caseId, ids, index = 0) {
   );
 }
 
+async function openTagSource(caseId, tag) {
+  const body = document.getElementById("source-body");
+  document.getElementById("source-title").textContent = tag;
+  body.innerHTML = `<p class="muted">Loading…</p>`;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const s = await api(`/api/cases/${caseId}/packet-tags/${encodeURIComponent(tag)}`);
+    document.getElementById("source-title").textContent = `${s.tag} · ${s.label}`;
+    body.innerHTML = `<div class="src-meta">${s.day ? `Day ${s.day} · ` : ""}${esc(fmtTime(s.datetime || ""))} · ${esc(s.kind)}</div>
+      <p style="margin-bottom:10px"><strong>${esc(s.detail)}</strong></p>
+      <div class="src-text" data-testid="source-text">${esc(s.text)}</div>`;
+  } catch (e) {
+    body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+
+async function openDocQuote(caseId, docId, quote) {
+  const body = document.getElementById("source-body");
+  body.innerHTML = `<p class="muted">Loading…</p>`;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const s = await api(`/api/cases/${caseId}/docs/${encodeURIComponent(docId)}/source?quote=${encodeURIComponent(quote)}`);
+    document.getElementById("source-title").textContent = s.label;
+    body.innerHTML = `<div class="src-meta">Day ${s.day} · ${esc(fmtTime(s.datetime))}${s.author ? ` · ${esc(s.author)}` : ""}</div>
+      <div class="src-text" data-testid="source-text">${esc(s.text.slice(0, s.start))}<mark id="src-mark">${esc(s.text.slice(s.start, s.end))}</mark>${esc(s.text.slice(s.end))}</div>`;
+    const mark = document.getElementById("src-mark");
+    if (mark) mark.scrollIntoView({ block: "center" });
+  } catch (e) {
+    body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+
 function wireFactLinks(root, caseId) {
   const handler = (e) => {
-    const el = e.target.closest(".factlink");
+    const el = e.target.closest(".factlink, .doclink");
     if (!el) return;
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
-    openSource(caseId, el.dataset.facts.split(","));
+    if (el.classList.contains("doclink")) openDocQuote(caseId, el.dataset.doc, el.dataset.quote || "");
+    else openSource(caseId, el.dataset.facts.split(","));
   };
   root.addEventListener("click", handler);
   root.addEventListener("keydown", handler);
@@ -681,6 +1006,8 @@ async function renderReview(id) {
     <div class="stack" style="margin-top:14px">
       ${sectionCard(s.lead, { references: c.references, id: "lead" })}
       <section class="card"><h2 style="margin-bottom:8px">Day grid</h2>${gridHtml(b.grid, { learning: c.learning })}</section>
+      ${scoresHtml(b.scores)}
+      ${medicareMapHtml(b.medicare_map)}
       <div class="cols">
         ${sectionCard(s.supporting_inpatient)}
         ${sectionCard(s.supporting_lower)}
@@ -703,6 +1030,7 @@ async function renderReview(id) {
         <p class="small muted">Uses only this patient's available chart and reference documents on file — no internet searches, guessing, or fabricated details.</p>
         <div class="ai-presets" data-testid="ai-presets">
           ${(cfg.ai_presets || [])
+            .filter((p) => !p.payer_types || !p.payer_types.length || p.payer_types.includes(b.payer_type))
             .map(
               (p) =>
                 `<button type="button" class="btn ai-preset-btn${p.primary ? " primary" : ""}" data-ai-preset="${esc(p.id)}" title="${esc(p.description || "")}">${esc(p.label)}</button>`,
@@ -779,6 +1107,7 @@ async function renderReview(id) {
         b.payer,
         "AI suggestion (unchecked) — verify every detail against the checked chart above before entering a decision.",
         "ai-result",
+        id,
       );
     } catch (ex) {
       const msg = (ex && ex.message) || "Could not reach the AI server.";
@@ -881,6 +1210,13 @@ async function renderCall(id) {
           <div class="results" id="results" data-testid="results"></div></section>
         <section class="card" data-testid="payer-panel"><h3>Payer: ${esc(b.payer)}</h3>
           ${sentenceList(p.payer_panel.sentences)}${refsHtml(p.payer_panel.refs, c.references)}
+          ${
+            b.medicare_map && b.medicare_map.ma_points.length
+              ? `<p class="small muted" style="margin-top:8px">Medicare Advantage call points:</p><ul class="section-list small" data-testid="ma-points">${b.medicare_map.ma_points
+                  .map((m) => `<li>${esc(m.text)} <span class="muted">(${esc(m.basis)})</span></li>`)
+                  .join("")}</ul>`
+              : ""
+          }
           ${payerRefs ? `<p class="small muted" style="margin-top:8px">Posted guidelines on file:</p><ul class="section-list small">${payerRefs}</ul>` : ""}
           <details style="margin-top:10px"><summary class="small" style="cursor:pointer">Reviewer quoted a guideline? Paste it to check the grid</summary>
             <textarea id="guideline" style="margin-top:8px" placeholder="Paste the guideline wording exactly as quoted"></textarea>
@@ -983,6 +1319,7 @@ async function renderCall(id) {
         b.payer,
         "Unchecked AI talking points — verify every number, day, and source with search before saying it on the call.",
         "p2p-ai-result",
+        id,
       );
     } catch (ex) {
       const msg = (ex && ex.message) || "Could not reach the AI server.";

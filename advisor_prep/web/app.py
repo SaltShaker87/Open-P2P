@@ -43,6 +43,7 @@ from advisor_prep.models import (
     Section,
     Sentence,
 )
+from advisor_prep.packet import TAG_RE, build_packet, canonical_tag, strip_tags, tag_source_text
 from advisor_prep.payers import resolve_payer
 from advisor_prep.pipeline import Brief, Extractor
 from advisor_prep.postcall import (
@@ -63,6 +64,7 @@ from advisor_prep.rules.engine import RuleEngine
 from advisor_prep.search import search
 from advisor_prep.storage import Store
 from advisor_prep.textutil import find_quote
+from advisor_prep.timeline import hospital_day
 from advisor_prep.worker import BriefWorker, effective_settings, make_extractor
 
 STATIC = Path(__file__).parent / "static"
@@ -752,8 +754,42 @@ def create_app(
         except Exception as e:
             raise HTTPException(503, _friendly_http_error(e, cur.model_base_url, cur.model_name)) from e
         store.log_access(u["username"], case_id, f"{log_prefix} ({res['mode']})")
-        problems = engine.check_free_text(res["answer"], brief.context(), secondary=False)
+        checked_text = strip_tags(res.get("rule_text", res["answer"]))
+        problems = engine.check_free_text(checked_text, brief.context(), secondary=False)
         return {**res, "rule_flags": [p.model_dump() for p in problems]}
+
+    @app.get("/api/cases/{case_id}/packet-tags/{tag}")
+    def packet_tag_source(case_id: str, tag: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        """The chart record behind one AI citation tag such as VIT-04 (tags are rebuilt deterministically)."""
+        _, bundle, brief = load(case_id)
+        brief = need_brief(brief)
+        m = TAG_RE.fullmatch(tag.strip().upper())
+        if not m:
+            raise HTTPException(404, "Unknown citation tag")
+        info = build_packet(bundle, brief, include_p2p_details=True).tags.get(canonical_tag(m.group(1), m.group(2)))
+        if not info:
+            raise HTTPException(404, "This tag is not in the patient packet")
+        store.log_access(u["username"], case_id, f"view source {info.tag}")
+        return {**info.public(), "text": tag_source_text(info, bundle)}
+
+    @app.get("/api/cases/{case_id}/docs/{doc_id}/source")
+    def doc_source(case_id: str, doc_id: str, quote: str = "", u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        """A whole note with one quoted sentence highlighted (evidence-map quotes that are not checked facts)."""
+        _, bundle, _ = load(case_id)
+        doc = bundle.doc(doc_id)
+        if not doc:
+            raise HTTPException(404, "This note is not in the gathered chart")
+        store.log_access(u["username"], case_id, f"view source {doc_id}")
+        span = (find_quote(quote, doc.text) if quote else None) or (0, 0)
+        return {
+            "label": f"{doc.doc_type} ({doc.author}, {doc.datetime:%Y-%m-%d %H:%M})",
+            "author": doc.author,
+            "datetime": doc.datetime.isoformat(),
+            "day": max(1, hospital_day(doc.datetime, bundle.encounter.arrival)),
+            "text": doc.text,
+            "start": span[0],
+            "end": span[1],
+        }
 
     @app.post("/api/cases/{case_id}/ai-review")
     def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:

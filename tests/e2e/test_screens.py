@@ -213,6 +213,90 @@ def test_monitoring_pill_in_queue(page: Page) -> None:
     expect(page.locator("[data-testid=queue-table]")).to_contain_text("Monitoring")
 
 
+def test_physiologic_scores_card(page: Page) -> None:
+    create_testset_case(page, "c06")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card).to_contain_text("No AKI stage by in-stay creatinine rise")
+    expect(card).to_contain_text("down from 3.4")
+    expect(card).to_contain_text("would be KDIGO stage 1")
+    card.screenshot(path="test-results/screens/15_scores.png")
+    # The card itself fits a phone-width window (the table scrolls inside its own wrapper if needed).
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
+def test_lab_threshold_flags_on_scores_card(page: Page) -> None:
+    create_testset_case(page, "c07")
+    card = page.locator("[data-testid=scores-card]")
+    flag = card.locator("[data-testid=lab-flag]")
+    expect(flag).to_have_count(1)
+    expect(flag).to_contain_text("Potassium 2.4 mmol/L")
+    expect(flag).to_contain_text("below 2.5 mmol/L")
+    expect(flag).to_contain_text("latest 3.4 mmol/L on Day 3")
+    expect(card).to_contain_text("Not in the gathered record (so not shown as normal): lactate, sodium")
+    card.screenshot(path="test-results/screens/16_lab_flags.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
+def test_sofa_column_on_septic_shock_case(page: Page) -> None:
+    create_testset_case(page, "c21")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card.locator("thead").first).to_contain_text("SOFA")
+    expect(card).to_contain_text("SOFA ≥ 10")
+    expect(card).to_contain_text("norepinephrine 0.14 mcg/kg/min (4)")
+    expect(card).to_contain_text("FiO2 is never estimated")
+    expect(card.locator("[data-testid=lab-flag]").first).to_contain_text("Lactate 4.6 mmol/L")
+    card.screenshot(path="test-results/screens/17_sofa.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
+def test_pneumonia_condition_scores(page: Page) -> None:
+    create_testset_case(page, "c03")
+    card = page.locator("[data-testid=scores-card]")
+    scores = card.locator("[data-testid=condition-score]")
+    expect(scores).to_have_count(2)
+    expect(card).to_contain_text("Shown because a physician documented pneumonia")
+    expect(scores.nth(0)).to_contain_text("CURB-65 ≥ 1")
+    expect(scores.nth(1)).to_contain_text("PSI ≥ 84")
+    expect(scores.nth(1)).to_contain_text("class III or higher")
+    expect(scores.nth(1)).to_contain_text("Unknown, not counted as normal: Nursing home resident")
+    card.screenshot(path="test-results/screens/18_pneumonia_scores.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
+def test_gi_bleed_condition_score(page: Page) -> None:
+    create_testset_case(page, "c09")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card).to_contain_text("GI bleeding scores")
+    score = card.locator("[data-testid=condition-score]")
+    expect(score).to_have_count(1)
+    expect(score).to_contain_text("Glasgow-Blatchford ≥ 7")
+    expect(score).to_contain_text("Hemoglobin (female): 6.8 g/dL (6)")
+    card.screenshot(path="test-results/screens/19_gi_bleed_scores.png")
+
+
+def test_medicare_evidence_map_card(page: Page) -> None:
+    create_testset_case(page, "c03")
+    card = page.locator("[data-testid=medicare-map]")
+    expect(card.locator("[data-testid=map-timeline]")).to_contain_text("1 midnight(s) in the hospital before the order")
+    early = card.locator("[data-testid=map-item][data-item=expectation_at_admission]")
+    expect(early.locator("[data-testid=map-status]")).to_have_text("Not documented")
+    later = card.locator("[data-testid=map-item][data-item=expectation_later]")
+    expect(later.locator("[data-testid=map-status]")).to_have_text("Documented later only")
+    expect(later.locator("[data-testid=map-timing]")).to_have_text("written later")
+    expect(card.locator("[data-testid=ma-points] li")).to_have_count(4)
+    expect(card).not_to_contain_text(re.compile(r"\bmet\b", re.IGNORECASE))
+    card.screenshot(path="test-results/screens/20_medicare_map.png")
+    later.locator(".factlink").first.click()
+    expect(page.locator("[data-testid=source-text]")).to_contain_text("expect stay beyond two midnights")
+    page.click("#source-close")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})
@@ -248,12 +332,54 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
             prompt = req["messages"][-1]["content"]
             if prompt == "Reply with OK.":
                 content = "OK"
+            elif "UR GAP ANALYSIS" in prompt:
+                content = json.dumps(
+                    {
+                        "gaps": [
+                            {
+                                "gap": "Payer states patient could have been managed in observation.",
+                                "gap_source": "UR-01",
+                                "status": "DOCUMENTED",
+                                "evidence": [{"text": "Furosemide 40 mg IV BID on Day 3.", "tag": "MED-03"}],
+                                "other_support": [{"text": "Lactate 4.1 on Day 2.", "tag": "LAB-42"}],
+                                "verify": "Confirm oxygen need on Day 3 with the attending.",
+                            }
+                        ],
+                        "no_gaps_reason": "",
+                    }
+                )
+            elif "MEDICARE EVIDENCE MAP" in prompt:
+                content = json.dumps(
+                    {
+                        "items": [
+                            {
+                                "id": "expectation",
+                                "status": "DOCUMENTED",
+                                "evidence": [
+                                    {
+                                        "tag": "NOTE-02",
+                                        "quote": "I expect this patient to require hospital care spanning at least "
+                                        "two midnights for IV steroids and oxygen weaning.",
+                                    }
+                                ],
+                                "verify": "",
+                            },
+                            {
+                                "id": "history",
+                                "status": "DOCUMENTED",
+                                "evidence": [{"tag": "NOTE-01", "quote": "Long history of severe COPD."}],
+                                "verify": "Ask about home oxygen use.",
+                            },
+                        ]
+                    }
+                )
             elif "Perform a prototype secondary review analysis" in prompt:
                 content = (
                     "### Suggested Determination & Reasoning\n"
                     "AI suggestion: Inpatient based on documented Day 3 IV diuretics and oxygen need.\n\n"
                     "### Findings Suggesting Inpatient\n"
-                    "- Day 3: Furosemide 40 mg IV (BID).\n\n"
+                    "- Day 3: Furosemide 40 mg IV (BID) [MED-03].\n"
+                    "- Day 3: Lactate 4.1 [LAB-77].\n\n"
                     "### Findings Suggesting Observation / Lower Level of Care\n"
                     "- Day 4: No hospital-only care documented.\n\n"
                     "### Missing Information That Could Clarify or Upgrade Level of Care (Obs → Inpatient)\n"
@@ -328,6 +454,27 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         page.click("[data-ai-preset=ai_review]")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("Findings Suggesting Inpatient")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("Docs checked:")
+        # Citation check: verified tag is a clickable chip, an invented tag is flagged
+        bar = page.locator("[data-testid=ai-citation-bar]")
+        expect(bar).to_contain_text("1 tag verified")
+        expect(bar).to_contain_text("LAB-77")
+        expect(page.locator("[data-testid=cite-unknown]")).to_have_text("LAB-77 ⚠")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/13_ai_citations.png")
+        page.click(".cite[data-tag=MED-03]")
+        expect(page.locator("[data-testid=source-text]")).to_contain_text("furosemide 40 mg IV BID, given 2025-01-07")
+        page.click("#source-close")
+        # UR gap analysis: structured gap card, verified chip, and the invented tag flagged for review
+        page.click("[data-ai-preset=ur_gap_analysis]")
+        expect(page.locator("[data-testid=ur-gap-summary]")).to_contain_text("1 gap")
+        expect(page.locator("[data-testid=ur-gap-summary]")).to_contain_text("1 need your review")
+        card = page.locator("[data-testid=ur-gap-card]")
+        expect(card).to_contain_text("could have been managed in observation")
+        expect(card.locator("[data-testid=ur-gap-status]")).to_have_text("Chart evidence addresses this gap")
+        expect(card.locator("[data-testid=cite-unknown]")).to_have_text("LAB-42 ⚠")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/14_ur_gaps.png")
+        card.locator(".cite[data-tag=UR-01]").click()
+        expect(page.locator("[data-testid=source-text]")).to_contain_text("Denial received from Harvard Pilgrim")
+        page.click("#source-close")
         page.fill("[data-testid=ai-custom-q]", "Was the patient on home oxygen?")
         page.click("[data-testid=ai-custom-btn]")
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("not enough information")
@@ -337,6 +484,20 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         expect(page.locator("[data-testid=p2p-ai-panel]")).to_be_visible()
         page.click("[data-p2p-preset=p2p_script]")
         expect(page.locator("[data-testid=p2p-ai-result]")).to_contain_text("30–60 Second Spoken Opening")
+
+        # Medicare evidence map: only offered for Medicare / MA; every quote checked by code
+        page.click("text=Secondary review")
+        expect(page.locator("[data-ai-preset=medicare_evidence_map]")).to_have_count(0)
+        create_testset_case(page, "c02")
+        page.click("[data-ai-preset=medicare_evidence_map]")
+        summary = page.locator("[data-testid=map-ai-summary]")
+        expect(summary).to_contain_text("6 items")
+        items = page.locator("[data-testid=map-ai-item]")
+        expect(items.first.locator("[data-testid=map-ai-status]")).to_have_text("Documented by the admission decision")
+        expect(items.first.locator("[data-testid=map-timing]")).to_have_text("by the admission decision")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("Quote not found word for word in NOTE-01")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("The AI did not answer this item")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/21_medicare_map_ai.png")
 
         # Switch back to offline baseline
         page.click("[data-nav=settings]")

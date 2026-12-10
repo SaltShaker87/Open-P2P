@@ -484,6 +484,44 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
 .ai-body p + p { margin-top: 8px; }
 .ai-body ul { margin: 6px 0 8px; padding-left: 20px; }
 .ai-body li { margin-bottom: 4px; }
+.ai-cite-bar { padding: 7px 14px; font-size: 12px; border-bottom: 1px solid var(--line); background: var(--surface-subtle); color: var(--muted); }
+.ai-cite-bar.warn { background: var(--warn-bg); color: var(--mod-ink); border-bottom-color: var(--warn-line); }
+.ai-cite-bar.bad { background: var(--weak-bg); color: var(--weak-ink); border-bottom-color: var(--danger-line); }
+.ai-cite-bar .cite-badcount { font-weight: 600; }
+.cite {
+  display: inline-block; font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 5px; margin: 0 1px;
+  border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-subtle); color: var(--link-ink);
+  cursor: pointer; vertical-align: 1px;
+}
+.cite:hover { border-color: var(--focus); background: var(--surface-tint); }
+.cite.bad { cursor: help; color: var(--weak-ink); background: var(--weak-bg); border-color: var(--danger-line); }
+.ai-body .uncited { background: var(--warn-bg); box-shadow: -6px 0 0 var(--warn-bg), 6px 0 0 var(--warn-bg); border-radius: 2px; }
+.gap-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+.gap-card.needs-review { border-color: var(--warn-line); border-left-width: 4px; }
+.gap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.gap-num { font-weight: 700; font-size: 13px; }
+.gap-status { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.gap-status.documented { background: var(--surface-tint); color: var(--link-ink); }
+.gap-status.not-documented { background: var(--surface-subtle); color: var(--muted); }
+.gap-status.unclear { background: var(--warn-bg); color: var(--mod-ink); border-color: var(--warn-line); }
+.gap-review { font-size: 12px; font-weight: 600; color: var(--mod-ink); }
+.gap-quote { margin: 0 0 8px; padding: 4px 10px; border-left: 3px solid var(--line-strong); font-style: italic; }
+.gap-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+.gap-items { margin: 4px 0 6px; padding-left: 20px; }
+.gap-items li { margin-bottom: 3px; }
+.gap-issue { font-size: 12px; color: var(--mod-ink); }
+.gap-verify { font-size: 13px; margin-top: 6px; }
+.gap-issues { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 12px; color: var(--mod-ink); }
+.table-wrap { overflow-x: auto; }
+.scores-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.scores-table th, .scores-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+.scores-table thead th { border-top: 0; font-size: 12px; color: var(--muted); }
+.scores-table tbody th { white-space: nowrap; }
+.score-comps { margin-top: 2px; }
+.cond-score { padding: 8px 0; border-top: 1px solid var(--line); }
+.cond-comps { margin: 4px 0; padding-left: 18px; }
+.scores-sub { font-size: 15px; margin: 14px 0 6px; }
+.scores-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .ai-flags {
   padding: 9px 14px; font-size: 13px; background: var(--weak-bg); color: var(--weak-ink);
   border-top: 1px solid var(--danger-line);
@@ -588,3 +626,18 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
   .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid, .theme-options { grid-template-columns: 1fr; }
   main { padding: 14px; }
 }
+
+/* Medicare evidence map */
+.map-timeline { margin-bottom: 8px; }
+.map-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.map-evidence { margin: 4px 0 4px; padding-left: 20px; }
+.map-evidence li { margin-bottom: 4px; }
+.map-evidence .map-context { color: var(--muted); font-size: 13px; }
+.map-ev-meta { font-size: 12px; color: var(--muted); }
+.map-timing { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-left: 4px; }
+.map-timing.at_admission { background: var(--surface-tint); color: var(--link-ink); }
+.map-timing.later { background: var(--warn-bg); color: var(--mod-ink); border-color: var(--warn-line); }
+.map-timing.unknown { background: var(--surface-subtle); color: var(--muted); }
+.map-flag { font-size: 11px; font-weight: 600; color: var(--mod-ink); }
+.doclink { cursor: pointer; border-bottom: 1px dotted var(--line-strong); }
+.doclink:hover { background: var(--surface-tint); border-bottom-color: var(--focus); }

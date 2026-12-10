@@ -44,8 +44,13 @@ LOINC_KIND = {
     "8480-6": "sbp",
     "8310-5": "temp",
     "9279-1": "rr",
-    "3151-8": "o2",
-    "19994-3": "o2",
+    "3151-8": "o2",  # inhaled oxygen flow rate
+    "8462-4": "dbp",
+    "8478-0": "map",
+    "9269-2": "gcs",  # Glasgow coma score total
+    "67775-7": "avpu",  # level of responsiveness (ACVPU)
+    "3150-0": "fio2",  # inhaled oxygen concentration
+    "19994-3": "fio2",  # oxygen/inspired gas setting, ventilator (a fraction, not a flow)
 }
 DOC_TYPE_ROLE = [
     (r"\b(nurs|rn)\b", "nurse"),
@@ -231,6 +236,11 @@ def map_observation(res: dict[str, Any], idx: int) -> list[Observation]:
                     datetime=when,
                 )
             )
+    if kind == "avpu":
+        coded = _text(res.get("valueCodeableConcept")) or str(res.get("valueString") or "")
+        if coded:
+            out.append(Observation(obs_id=oid, kind="avpu", name=name or "Consciousness", value=coded, datetime=when))
+        return out
     vq = res.get("valueQuantity") or {}
     if vq.get("value") is None:
         return out

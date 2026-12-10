@@ -11,14 +11,22 @@ from typing import Any
 
 from advisor_prep.config import load_yaml
 from advisor_prep.extract.llm import LLMClient
+from advisor_prep.medicare_ai import MAP_SCHEMA, checklist_prompt, map_plain_text, parse_map_json, verify_map
+from advisor_prep.medicare_ai import model_written_text as map_model_text
 from advisor_prep.models import ChartBundle, PayerType
+from advisor_prep.packet import Packet, build_packet, check_citations
 from advisor_prep.pipeline import Brief
 from advisor_prep.reference import all_entries, entry, payer_entries
+from advisor_prep.ur_gaps import (
+    GAP_SCHEMA,
+    gaps_plain_text,
+    model_written_text,
+    parse_gap_json,
+    ur_sources,
+    verify_gaps,
+)
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-MAX_NOTES_CHARS = 24_000
-MAX_OBSERVATIONS = 80
-MAX_MED_ADMINS = 80
 
 
 def load_ai_prompts() -> dict[str, Any]:
@@ -35,6 +43,7 @@ def list_presets(group: str = "presets") -> list[dict[str, Any]]:
                 "label": str(p["label"]),
                 "description": str(p.get("description", "")),
                 "primary": bool(p.get("primary", False)),
+                "payer_types": [str(t) for t in p.get("payer_types", [])],
             }
         )
     return out
@@ -77,7 +86,13 @@ def gather_reference_docs(brief: Brief) -> tuple[list[dict[str, Any]], list[dict
         add_official(entry("mbpm_ch1_10"))
         add_official(entry("payer_guidelines"))
 
-    payer_docs = payer_entries(brief.payer_folder)
+    # The payer folder can hold the same entries (traditional Medicare's folder is "medicare"): list each once,
+    # and only the entries that apply to this payer type.
+    payer_docs = [
+        e
+        for e in payer_entries(brief.payer_folder)
+        if e["id"] not in seen_ids and (not e.get("applies_to") or payer_type.value in e["applies_to"])
+    ]
     return official, payer_docs
 
 
@@ -87,153 +102,12 @@ def build_patient_context(
     *,
     include_references: bool = True,
     include_p2p_details: bool = False,
-) -> tuple[str, dict[str, Any]]:
-    """Assemble all available information for the selected patient + relevant reference docs."""
-    h = brief.secondary.header
-    parts: list[str] = []
-
-    # 1. Patient & stay overview
-    age = bundle.patient.age_on(bundle.encounter.arrival.date())
-    patient_bits = [f"Name: {bundle.patient.name}", f"MRN: {bundle.patient.mrn}"]
-    if age is not None:
-        patient_bits.append(f"Age: {age}")
-    if bundle.patient.sex:
-        patient_bits.append(f"Sex: {bundle.patient.sex}")
-    stay_lines = [
-        "=== PATIENT & STAY ===",
-        " | ".join(patient_bits),
-        f"Payer: {brief.payer} (payer_type: {brief.payer_type})",
-        f"Request type: {h.request_type_label}",
-        f"Hospital day: {h.hospital_day} | Midnights passed: {h.midnights}",
-        f"Current status: {h.status or 'Not documented'}"
-        + (f" | Admit order: {h.admit_order_time}" if h.admit_order_time else ""),
-        f"Arrival: {h.arrival} | Discharge: {h.discharge or 'Not discharged'}",
-    ]
-    if h.service:
-        stay_lines.append(f"Service: {h.service}")
-    if bundle.coverage.plan_name:
-        stay_lines.append(f"Plan: {bundle.coverage.plan_name}")
-    if bundle.coverage.secondary_payer:
-        stay_lines.append(f"Secondary payer: {bundle.coverage.secondary_payer}")
-    if bundle.nurse_message.strip():
-        stay_lines.append(f"UR nurse message: {bundle.nurse_message.strip()}")
-    if bundle.free_text.strip():
-        stay_lines.append(f"Additional case notes / denial reason / quoted guideline:\n{bundle.free_text.strip()}")
-    parts.append("\n".join(stay_lines))
-
-    # 2. Day grid summary
-    grid_lines = ["=== DAY GRID (CHECKED LEVEL-OF-CARE SUMMARY) ==="]
-    for row in brief.grid.rows:
-        inpt = "; ".join(f"{it.label}: {', '.join(ln.text for ln in it.lines)}" for it in row.inpatient)
-        weak = "; ".join(f"{it.label}: {', '.join(ln.text for ln in it.lines)}" for it in row.weak)
-        lower = "; ".join(f"{it.label}: {', '.join(ln.text for ln in it.lines)}" for it in row.lower)
-        line = f"Day {row.day} ({row.date}, {row.midnights} MN) [{row.rating.upper()}]"
-        if row.markers:
-            line += f" ({', '.join(row.markers)})"
-        grid_lines.append(line)
-        grid_lines.append(f"  Hospital-only care: {inpt or 'None documented'}")
-        if weak:
-            grid_lines.append(f"  Weak reasons: {weak}")
-        if lower:
-            grid_lines.append(f"  Lower level of care: {lower}")
-    parts.append("\n".join(grid_lines))
-
-    # 3. Checked visible facts
-    fact_lines = ["=== CHECKED CHART FACTS ==="]
-    for f in brief.visible_facts():
-        tag = f" [{f.loc_label} / {f.strength.value}]" if f.loc_label else ""
-        fact_lines.append(
-            f"- Day {f.hospital_day} {f.datetime:%m/%d %H:%M} [{f.category.value}]{tag}: "
-            f"{f.statement} (source: {f.source.label})"
-        )
-    parts.append("\n".join(fact_lines))
-
-    # 4. Existing documentation gaps & physician-documented diagnoses
-    diag_lines = ["=== PHYSICIAN-DOCUMENTED DIAGNOSES ==="]
-    if brief.secondary.diagnoses.sentences:
-        diag_lines.extend(f"- {s.text}" for s in brief.secondary.diagnoses.sentences)
-    else:
-        diag_lines.append("- None documented.")
-    parts.append("\n".join(diag_lines))
-
-    if brief.secondary.documentation_gaps.sentences:
-        gap_lines = ["=== FLAGGED DOCUMENTATION GAPS ==="]
-        gap_lines.extend(f"- {s.text}" for s in brief.secondary.documentation_gaps.sentences)
-        parts.append("\n".join(gap_lines))
-
-    # 4b. P2P-specific context (day-before-discharge comparison, weak-day challenges, verbatim PT/OT)
-    if include_p2p_details:
-        p2p = brief.p2p
-        dbd = p2p.day_before_discharge
-        dbd_lines = [
-            f"=== {dbd.before_label.upper() or 'DAY BEFORE DISCHARGE'} VS "
-            f"{dbd.after_label.upper() or 'DISCHARGE DAY'} ==="
-        ]
-        if dbd.before_day is not None:
-            dbd_lines.append(f"Day {dbd.before_day}:")
-            dbd_lines.extend(f"  - {s.text}" for s in dbd.before)
-        if dbd.after_day is not None:
-            dbd_lines.append(f"Day {dbd.after_day}:")
-            dbd_lines.extend(f"  - {s.text}" for s in dbd.after)
-        if dbd.changes.sentences:
-            dbd_lines.append("What changed:")
-            dbd_lines.extend(f"  - {s.text}" for s in dbd.changes.sentences)
-        parts.append("\n".join(dbd_lines))
-
-        if p2p.weak_days:
-            weak_lines = ["=== WEAK / MODERATE DAYS & EXPECTED REVIEWER CHALLENGES ==="]
-            for wd in p2p.weak_days:
-                ch = wd.get("challenge") or "Reviewer may question need for hospital-level care."
-                weak_lines.append(f"- Day {wd['day']} ({wd['rating']}): {ch}")
-            parts.append("\n".join(weak_lines))
-
-        func_facts = [brief.fact(fid) for fid in p2p.function_fact_ids]
-        func_facts = [f for f in func_facts if f is not None]
-        if func_facts:
-            pt_lines = ["=== PT/OT FUNCTION DOCUMENTATION (VERBATIM) ==="]
-            for f in func_facts:
-                pt_lines.append(f'- Day {f.hospital_day} ({f.source.label}): "{f.quote}"')
-            parts.append("\n".join(pt_lines))
-
-    # 5. Structured MAR & Observations (labs/vitals/oxygen) so custom questions see everything
-    if bundle.med_admins:
-        med_lines = ["=== MEDICATION ADMINISTRATIONS (MAR) ==="]
-        for m in sorted(bundle.med_admins, key=lambda x: x.datetime)[:MAX_MED_ADMINS]:
-            bits = [m.medication, m.dose or "", m.route, m.frequency or "", m.rate or ""]
-            detail = " ".join(b for b in bits if b).strip()
-            med_lines.append(f"- {m.datetime:%Y-%m-%d %H:%M}: {detail} ({m.status})")
-        parts.append("\n".join(med_lines))
-
-    if bundle.observations:
-        obs_lines = ["=== LABS, VITALS & FLOWSHEET OBSERVATIONS ==="]
-        for o in sorted(bundle.observations, key=lambda x: x.datetime)[:MAX_OBSERVATIONS]:
-            unit = f" {o.unit}" if o.unit else ""
-            dev = f" via {o.device}" if o.device else ""
-            flag = f" [{o.flag}]" if o.flag else ""
-            obs_lines.append(f"- {o.datetime:%Y-%m-%d %H:%M} [{o.kind}] {o.name}: {o.value}{unit}{dev}{flag}")
-        parts.append("\n".join(obs_lines))
-
-    # 6. Clinical notes (full text up to budget, most recent & key notes preserved)
-    if bundle.documents:
-        note_lines = ["=== CLINICAL NOTES (VERBATIM) ==="]
-        used = 0
-        for doc in sorted(bundle.documents, key=lambda d: d.datetime):
-            header = f"\n--- {doc.doc_type} | {doc.author} ({doc.author_role}) | {doc.datetime:%Y-%m-%d %H:%M} ---\n"
-            body = doc.text.strip()
-            remaining = MAX_NOTES_CHARS - used
-            if remaining <= 200:
-                note_lines.append("\n[Additional older/later notes truncated due to context length limit.]")
-                break
-            chunk = header + body
-            if len(chunk) > remaining:
-                chunk = chunk[:remaining] + "\n[Note truncated]"
-            note_lines.append(chunk)
-            used += len(chunk)
-        parts.append("\n".join(note_lines))
-
+) -> tuple[str, dict[str, Any], Packet]:
+    """The tagged patient packet plus the official and payer reference documents for this patient."""
+    packet = build_packet(bundle, brief, include_p2p_details=include_p2p_details)
+    parts = ["=== PATIENT PACKET (TAGGED; CITE THESE TAGS) ===", packet.text]
     docs_meta: dict[str, Any] = {"official": [], "payer": [], "payer_missing": False}
 
-    # 7. Official medical necessity & payer-specific documentation
     if include_references:
         official_docs, payer_docs = gather_reference_docs(brief)
         ref_lines = ["=== OFFICIAL MEDICAL NECESSITY DOCUMENTATION ==="]
@@ -247,7 +121,12 @@ def build_patient_context(
         parts.append("\n".join(ref_lines))
 
         payer_lines = [f"=== PAYER-SPECIFIC DOCUMENTATION ({brief.payer}) ==="]
-        if payer_docs:
+        if not payer_docs and PayerType(brief.payer_type) == PayerType.MEDICARE:
+            docs_meta["payer"].append({"id": "official", "title": "The official Medicare documents", "status": ""})
+            payer_lines.append(
+                "This patient has traditional Medicare: the official Medicare documents above are this payer's rules."
+            )
+        elif payer_docs:
             for d in payer_docs:
                 docs_meta["payer"].append({"id": d["id"], "title": d["title"], "status": d.get("status", "")})
                 payer_lines.append(f"\n[{d['title']}]")
@@ -262,7 +141,7 @@ def build_patient_context(
             )
         parts.append("\n".join(payer_lines))
 
-    return "\n\n".join(parts), docs_meta
+    return "\n\n".join(parts), docs_meta, packet
 
 
 def _run_grounded_ai(
@@ -289,7 +168,7 @@ def _run_grounded_ai(
         preset = get_preset(preset_id, group=group)
         if not preset:
             raise ValueError(f"Unknown AI preset: {preset_id}")
-        context, docs_meta = build_patient_context(
+        context, docs_meta, packet = build_patient_context(
             bundle, brief, include_references=True, include_p2p_details=include_p2p_details
         )
         system_msg = f"{base_sys}\n\n{payer_guard}\n\n{context}"
@@ -301,12 +180,32 @@ def _run_grounded_ai(
         max_tokens = int(preset.get("max_tokens", 1400))
         title = str(preset["label"])
         mode = str(preset["id"])
+        allowed = [str(t) for t in preset.get("payer_types", [])]
+        if allowed and payer_type.value not in allowed:
+            raise ValueError(f"{preset['label']} applies only to Medicare and Medicare Advantage patients.")
+        if preset.get("output") == "medicare_map":
+            return _run_medicare_map(
+                client,
+                bundle,
+                brief,
+                packet,
+                system_msg,
+                user_msg,
+                max_tokens,
+                title=title,
+                mode=mode,
+                docs_meta=docs_meta,
+            )
+        if preset.get("output") == "ur_gaps":
+            return _run_ur_gaps(
+                client, bundle, packet, system_msg, user_msg, max_tokens, title=title, mode=mode, docs_meta=docs_meta
+            )
     else:
         q = question.strip()
         if not q:
             raise ValueError("Enter a question or pick an AI action first.")
         custom_instr = str(cfg.get("custom_question_instructions", "")).strip()
-        context, docs_meta = build_patient_context(
+        context, docs_meta, packet = build_patient_context(
             bundle, brief, include_references=True, include_p2p_details=include_p2p_details
         )
         system_msg = f"{base_sys}\n\n{custom_instr}\n\n{payer_guard}\n\n{context}"
@@ -324,6 +223,8 @@ def _run_grounded_ai(
     )
     cleaned = _THINK_RE.sub("", answer or "").strip()
     return {
+        "citations": check_citations(cleaned, packet),
+        "packet": packet.stats(),
         "mode": mode,
         "title": title,
         "answer": cleaned,
@@ -331,6 +232,89 @@ def _run_grounded_ai(
         "model": client.model,
         "docs_used": docs_meta,
     }
+
+
+def _run_ur_gaps(
+    client: LLMClient,
+    bundle: ChartBundle,
+    packet: Packet,
+    system_msg: str,
+    user_msg: str,
+    max_tokens: int,
+    *,
+    title: str,
+    mode: str,
+    docs_meta: dict[str, Any],
+) -> dict[str, Any]:
+    """UR gap analysis: strict JSON from the model, then the deterministic verification gate."""
+    sources = ur_sources(bundle, packet)
+    if not sources:
+        raise ValueError(
+            "No UR nurse message, denial reason, or UR / case management note is available for this case. "
+            "Add the nurse's screening note or the denial reason to the case notes first."
+        )
+    raw = client.chat(
+        [{"role": "system", "content": system_msg}, {"role": "user", "content": user_msg}],
+        schema=GAP_SCHEMA,
+        max_tokens=max_tokens,
+    )
+    base = {
+        "mode": mode,
+        "title": title,
+        "unchecked": True,
+        "model": client.model,
+        "docs_used": docs_meta,
+        "packet": packet.stats(),
+    }
+    try:
+        data = parse_gap_json(raw)
+    except ValueError as e:
+        cleaned = _THINK_RE.sub("", raw or "").strip()
+        return {**base, "answer": cleaned, "ur_gaps": None, "ur_gaps_error": str(e), "rule_text": cleaned}
+    result = verify_gaps(data, packet, bundle, sources)
+    return {**base, "answer": gaps_plain_text(result), "ur_gaps": result, "rule_text": model_written_text(result)}
+
+
+def _run_medicare_map(
+    client: LLMClient,
+    bundle: ChartBundle,
+    brief: Brief,
+    packet: Packet,
+    system_msg: str,
+    user_msg: str,
+    max_tokens: int,
+    *,
+    title: str,
+    mode: str,
+    docs_meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Medicare evidence map: strict JSON from the model for the note-reading items, then the code checks."""
+    mmap = brief.medicare_map
+    if mmap is None:
+        raise ValueError("The Medicare evidence map was not built for this case. Rebuild the brief and try again.")
+    raw = client.chat(
+        [
+            {"role": "system", "content": system_msg},
+            {"role": "user", "content": f"{user_msg}\n\n{checklist_prompt(mmap)}"},
+        ],
+        schema=MAP_SCHEMA,
+        max_tokens=max_tokens,
+    )
+    base = {
+        "mode": mode,
+        "title": title,
+        "unchecked": True,
+        "model": client.model,
+        "docs_used": docs_meta,
+        "packet": packet.stats(),
+    }
+    try:
+        data = parse_map_json(raw)
+    except ValueError as e:
+        cleaned = _THINK_RE.sub("", raw or "").strip()
+        return {**base, "answer": cleaned, "medicare_map": None, "medicare_map_error": str(e), "rule_text": cleaned}
+    result = verify_map(data, packet, bundle, mmap)
+    return {**base, "answer": map_plain_text(result), "medicare_map": result, "rule_text": map_model_text(result)}
 
 
 def run_secondary_ai(

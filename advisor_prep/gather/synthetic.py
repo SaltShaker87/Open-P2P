@@ -70,6 +70,11 @@ _NAMES = {
     "sbp": ("Systolic BP", "mmHg"),
     "temp": ("Temperature", "C"),
     "rr": ("Respiratory rate", "/min"),
+    "dbp": ("Diastolic BP", "mmHg"),
+    "map": ("Mean arterial pressure", "mmHg"),
+    "gcs": ("Glasgow coma score", None),
+    "avpu": ("Consciousness (ACVPU)", None),
+    "fio2": ("FiO2", "%"),
 }
 
 

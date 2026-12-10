@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
@@ -299,14 +300,17 @@ def test_medicare_evidence_map_card(page: Page) -> None:
 
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
-    page.set_viewport_size({"width": 1000, "height": 800})
-    no_horizontal_scroll(page)
-    page.click("text=P2P call screen")
-    expect(page.locator("[data-testid=function-panel]")).to_contain_text("two-person assist")
-    no_horizontal_scroll(page)
+    # 800 px leaves margin: CI's Linux fonts are wider than macOS fonts, so a page that fits here can overflow there
+    for width in (1000, 800):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.click("text=Secondary review")
+        no_horizontal_scroll(page)
+        page.click("text=P2P call screen")
+        expect(page.locator("[data-testid=function-panel]")).to_contain_text("two-person assist")
+        no_horizontal_scroll(page)
 
 
-def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
+def test_settings_custom_endpoint_and_live_build(page: Page, tmp_path: Path) -> None:
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -507,7 +511,11 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
 
         # Epic FHIR card on Settings + sandbox patient quick-picks on New case
         expect(page.locator("[data-testid=fhir-settings]")).to_be_visible()
+        # Placeholder key file, so the test never depends on a real key being on this computer
+        key_file = tmp_path / "placeholder-key.pem"
+        key_file.write_text("placeholder, not a real key\n")
         page.fill("#f-client-id", "sandbox-test-client-id")
+        page.fill("#f-key-path", str(key_file))
         page.click("#save-fhir")
         expect(page.locator("[data-testid=fhir-status]")).to_contain_text("Epic FHIR settings saved")
         page.click("[data-nav=new]")

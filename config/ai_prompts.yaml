@@ -84,6 +84,27 @@ presets:
       Return ONLY this JSON object, with no other text:
       {"gaps": [{"gap": "...", "gap_source": "UR-01", "status": "DOCUMENTED", "evidence": [{"text": "...", "tag": "NOTE-03"}], "other_support": [{"text": "...", "tag": "MED-05"}], "verify": "..."}], "no_gaps_reason": ""}
 
+  - id: medicare_evidence_map
+    label: Medicare Evidence Map
+    primary: false
+    output: medicare_map
+    payer_types: [medicare, medicare_advantage]
+    description: Medicare and Medicare Advantage only. Quote what the notes document for each two-midnight and admission-decision item (42 CFR 412.3). Every quote and its timing are checked by code.
+    max_tokens: 2200
+    prompt: |
+      MEDICARE EVIDENCE MAP. This patient has Medicare or Medicare Advantage. Answer every item in the CHECKLIST below from the patient packet.
+
+      For each item:
+      1. "evidence": copy the exact words from the chart that document the item, one quote per entry, with the one packet tag the words come from (usually a NOTE-xx tag). Copy the words exactly, without changing, shortening inside, or combining sentences. The code checks every quote word for word against the tagged record and rejects any that do not match.
+      2. Prefer notes written by a physician, nurse practitioner or physician assistant. For "expectation", quote every statement of an expected length of stay or expected need for hospital care across midnights, whether written at admission or later: the code decides the timing from the note's time, so do not judge timing yourself.
+      3. "status": DOCUMENTED only if at least one quote directly documents the item; NOT_DOCUMENTED if you searched the packet and found nothing; UNCLEAR if the wording is partial, conflicting, or needs clinical judgment.
+      4. "verify": one short sentence on what the advisor should check in the chart or ask the attending for this item. Use "" if nothing is needed.
+
+      Never say a rule, benchmark or criterion is met or not met, never recommend a status, and never use the UR nurse message or denial (UR-xx tags) as evidence.
+
+      Return ONLY this JSON object, with no other text:
+      {"items": [{"id": "expectation", "status": "DOCUMENTED", "evidence": [{"tag": "NOTE-02", "quote": "..."}], "verify": "..."}]}
+
   - id: obs_to_inpatient_gaps
     label: Obs → Inpatient Gap Check
     primary: false

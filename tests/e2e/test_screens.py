@@ -278,6 +278,25 @@ def test_gi_bleed_condition_score(page: Page) -> None:
     card.screenshot(path="test-results/screens/19_gi_bleed_scores.png")
 
 
+def test_medicare_evidence_map_card(page: Page) -> None:
+    create_testset_case(page, "c03")
+    card = page.locator("[data-testid=medicare-map]")
+    expect(card.locator("[data-testid=map-timeline]")).to_contain_text("1 midnight(s) in the hospital before the order")
+    early = card.locator("[data-testid=map-item][data-item=expectation_at_admission]")
+    expect(early.locator("[data-testid=map-status]")).to_have_text("Not documented")
+    later = card.locator("[data-testid=map-item][data-item=expectation_later]")
+    expect(later.locator("[data-testid=map-status]")).to_have_text("Documented later only")
+    expect(later.locator("[data-testid=map-timing]")).to_have_text("written later")
+    expect(card.locator("[data-testid=ma-points] li")).to_have_count(4)
+    expect(card).not_to_contain_text(re.compile(r"\bmet\b", re.IGNORECASE))
+    card.screenshot(path="test-results/screens/20_medicare_map.png")
+    later.locator(".factlink").first.click()
+    expect(page.locator("[data-testid=source-text]")).to_contain_text("expect stay beyond two midnights")
+    page.click("#source-close")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})
@@ -327,6 +346,31 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
                             }
                         ],
                         "no_gaps_reason": "",
+                    }
+                )
+            elif "MEDICARE EVIDENCE MAP" in prompt:
+                content = json.dumps(
+                    {
+                        "items": [
+                            {
+                                "id": "expectation",
+                                "status": "DOCUMENTED",
+                                "evidence": [
+                                    {
+                                        "tag": "NOTE-02",
+                                        "quote": "I expect this patient to require hospital care spanning at least "
+                                        "two midnights for IV steroids and oxygen weaning.",
+                                    }
+                                ],
+                                "verify": "",
+                            },
+                            {
+                                "id": "history",
+                                "status": "DOCUMENTED",
+                                "evidence": [{"tag": "NOTE-01", "quote": "Long history of severe COPD."}],
+                                "verify": "Ask about home oxygen use.",
+                            },
+                        ]
                     }
                 )
             elif "Perform a prototype secondary review analysis" in prompt:
@@ -440,6 +484,20 @@ def test_settings_custom_endpoint_and_live_build(page: Page) -> None:
         expect(page.locator("[data-testid=p2p-ai-panel]")).to_be_visible()
         page.click("[data-p2p-preset=p2p_script]")
         expect(page.locator("[data-testid=p2p-ai-result]")).to_contain_text("30–60 Second Spoken Opening")
+
+        # Medicare evidence map: only offered for Medicare / MA; every quote checked by code
+        page.click("text=Secondary review")
+        expect(page.locator("[data-ai-preset=medicare_evidence_map]")).to_have_count(0)
+        create_testset_case(page, "c02")
+        page.click("[data-ai-preset=medicare_evidence_map]")
+        summary = page.locator("[data-testid=map-ai-summary]")
+        expect(summary).to_contain_text("6 items")
+        items = page.locator("[data-testid=map-ai-item]")
+        expect(items.first.locator("[data-testid=map-ai-status]")).to_have_text("Documented by the admission decision")
+        expect(items.first.locator("[data-testid=map-timing]")).to_have_text("by the admission decision")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("Quote not found word for word in NOTE-01")
+        expect(page.locator("[data-testid=ai-result]")).to_contain_text("The AI did not answer this item")
+        page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/21_medicare_map_ai.png")
 
         # Switch back to offline baseline
         page.click("[data-nav=settings]")

@@ -315,6 +315,91 @@ function urGapsHtml(r) {
   return `${bar}<div class="ai-body">${none}${cards}${missed}</div>`;
 }
 
+const MAP_TIMING = { at_admission: "by the admission decision", later: "written later", unknown: "timing unknown" };
+
+function timingChip(timing) {
+  if (!timing) return "";
+  return `<span class="map-timing ${esc(timing)}" data-testid="map-timing">${esc(MAP_TIMING[timing] || timing)}</span>`;
+}
+
+function aiMedicareMapHtml(r) {
+  const sm = r.summary;
+  const level = sm.needs_review ? "warn" : "ok";
+  const bits = [`${sm.total} items`, `${sm.documented} documented`, `${sm.not_documented} not documented`, `${sm.unclear} unclear`];
+  if (sm.needs_review) bits.push(`<strong>${sm.needs_review} need your review (highlighted)</strong>`);
+  const bar = `<div class="ai-cite-bar ${level}" data-testid="map-ai-summary"><strong>Evidence map check:</strong> ${bits.join(" · ")}</div>`;
+  const cards = r.items
+    .map((i) => {
+      const quotes = i.evidence.length
+        ? `<ul class="gap-items">${i.evidence
+            .map(
+              (e) => `<li${e.issues.length ? ` class="uncited"` : ""}>“${esc(e.quote)}” ${citeChip(e.tag, e.tag_info, e.valid)} ${e.valid ? timingChip(e.timing) : ""}${
+                e.issues.length ? `<div class="gap-issue">⚠ ${esc(e.issues.join("; "))}</div>` : ""
+              }</li>`,
+            )
+            .join("")}</ul>`
+        : "";
+      return `<div class="gap-card${i.needs_review ? " needs-review" : ""}" data-testid="map-ai-item">
+        <div class="gap-head">
+          <span class="gap-num">${esc(i.title)}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[i.status] || "unclear"}" data-testid="map-ai-status">${esc(i.status_label)}</span>
+          ${i.needs_review ? `<span class="gap-review">Needs review</span>` : ""}
+          <span class="small muted">${esc(i.basis)}</span>
+        </div>
+        ${quotes}
+        ${i.verify ? `<div class="gap-verify"><strong>Verify:</strong> ${esc(i.verify)}</div>` : ""}
+        ${i.issues.length ? `<ul class="gap-issues">${i.issues.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    })
+    .join("");
+  const extra = r.extra_items.length
+    ? `<p class="small muted">Ignored items the checklist does not ask for: ${esc(r.extra_items.join(", "))}.</p>`
+    : "";
+  return `${bar}<div class="ai-body">${cards}${extra}</div>`;
+}
+
+function mapEvidenceHtml(e) {
+  if (e.context) return `<li class="map-context">${esc(e.text)}</li>`;
+  // Notes are shown as the exact quote; MAR, flowsheet and encounter rows as the checked statement.
+  const isNote = !!(e.doc_id && e.quote);
+  const main = isNote ? `“${esc(e.quote)}”` : esc(e.text);
+  const link =
+    e.fact_ids && e.fact_ids.length
+      ? `<span class="factlink" role="button" tabindex="0" data-facts="${esc(e.fact_ids.join(","))}">${main}</span>`
+      : e.doc_id
+        ? `<span class="doclink" role="button" tabindex="0" data-doc="${esc(e.doc_id)}" data-quote="${esc(e.quote)}">${main}</span>`
+        : main;
+  const who = e.practitioner === false ? ` <span class="map-flag">not a practitioner's note</span>` : "";
+  const src = [isNote ? e.text : "", e.source_label, e.day ? `Day ${e.day}` : ""].filter(Boolean).join(" · ");
+  return `<li><div>${link}</div><div class="map-ev-meta">${esc(src)} ${timingChip(e.timing)}${who}</div></li>`;
+}
+
+function medicareMapHtml(m) {
+  if (!m) return "";
+  const items = m.items
+    .map(
+      (i) => `<div class="map-item" data-testid="map-item" data-item="${esc(i.id)}">
+        <div class="gap-head"><span class="gap-num">${esc(i.title)}</span>
+          <span class="gap-status ${GAP_STATUS_CLASS[i.status] || "unclear"}" data-testid="map-status">${esc(i.status_label)}</span>
+          <span class="small muted">${esc(i.basis)}</span></div>
+        ${i.evidence.length ? `<ul class="map-evidence">${i.evidence.map(mapEvidenceHtml).join("")}</ul>` : ""}
+        ${i.note ? `<div class="small muted">${esc(i.note)}</div>` : ""}
+      </div>`,
+    )
+    .join("");
+  const ma = m.ma_points.length
+    ? `<h3 class="scores-sub">Medicare Advantage call points</h3><ul class="section-list small" data-testid="ma-points">${m.ma_points
+        .map((p) => `<li>${esc(p.text)} <span class="muted">(${esc(p.basis)})</span></li>`)
+        .join("")}</ul>`
+    : "";
+  const sources = `42 CFR 412.3 and MBPM Ch. 1 §10${m.payer_type === "medicare_advantage" ? ", plus CMS-4201-F for Medicare Advantage" : ""}`;
+  return `<section class="card" data-testid="medicare-map"><h2 style="margin-bottom:4px">Medicare evidence map</h2>
+    <p class="small muted" style="margin-bottom:8px">Built by code from a checklist taken from public federal text (${esc(sources)}). It shows what the chart documents and when; it makes no determination. Run <strong>Medicare Evidence Map</strong> in the AI panel to have the notes read for each item; code checks every quote.</p>
+    <ul class="section-list small map-timeline" data-testid="map-timeline">${m.timeline.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    ${items}${ma}
+  </section>`;
+}
+
 function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-result", caseId = null) {
   const officialTitles = ((res.docs_used && res.docs_used.official) || []).map((d) => d.title);
   const payerTitles = ((res.docs_used && res.docs_used.payer) || []).map((d) => d.title);
@@ -340,7 +425,11 @@ function renderAiResultBox(outEl, res, payerName, noticeText, testId = "ai-resul
     <div class="ai-docs-bar"><strong>Docs checked:</strong> Official: ${esc(officialText)} · Payer: ${esc(payerText)}${packetText}</div>
     <div class="ai-notice">${esc(noticeText)}</div>
     ${
-      res.ur_gaps
+      res.medicare_map
+        ? aiMedicareMapHtml(res.medicare_map)
+        : res.medicare_map_error
+          ? `<div class="ai-cite-bar bad">${esc(res.medicare_map_error)} The raw answer is shown below and was not checked.</div><div class="ai-body">${formatAiText(res.answer)}</div>`
+          : res.ur_gaps
         ? urGapsHtml(res.ur_gaps)
         : res.ur_gaps_error
           ? `<div class="ai-cite-bar bad">${esc(res.ur_gaps_error)} The raw answer is shown below and was not checked.</div><div class="ai-body">${formatAiText(res.answer)}</div>`
@@ -536,13 +625,30 @@ async function openTagSource(caseId, tag) {
   }
 }
 
+async function openDocQuote(caseId, docId, quote) {
+  const body = document.getElementById("source-body");
+  body.innerHTML = `<p class="muted">Loading…</p>`;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const s = await api(`/api/cases/${caseId}/docs/${encodeURIComponent(docId)}/source?quote=${encodeURIComponent(quote)}`);
+    document.getElementById("source-title").textContent = s.label;
+    body.innerHTML = `<div class="src-meta">Day ${s.day} · ${esc(fmtTime(s.datetime))}${s.author ? ` · ${esc(s.author)}` : ""}</div>
+      <div class="src-text" data-testid="source-text">${esc(s.text.slice(0, s.start))}<mark id="src-mark">${esc(s.text.slice(s.start, s.end))}</mark>${esc(s.text.slice(s.end))}</div>`;
+    const mark = document.getElementById("src-mark");
+    if (mark) mark.scrollIntoView({ block: "center" });
+  } catch (e) {
+    body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+
 function wireFactLinks(root, caseId) {
   const handler = (e) => {
-    const el = e.target.closest(".factlink");
+    const el = e.target.closest(".factlink, .doclink");
     if (!el) return;
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
-    openSource(caseId, el.dataset.facts.split(","));
+    if (el.classList.contains("doclink")) openDocQuote(caseId, el.dataset.doc, el.dataset.quote || "");
+    else openSource(caseId, el.dataset.facts.split(","));
   };
   root.addEventListener("click", handler);
   root.addEventListener("keydown", handler);
@@ -901,6 +1007,7 @@ async function renderReview(id) {
       ${sectionCard(s.lead, { references: c.references, id: "lead" })}
       <section class="card"><h2 style="margin-bottom:8px">Day grid</h2>${gridHtml(b.grid, { learning: c.learning })}</section>
       ${scoresHtml(b.scores)}
+      ${medicareMapHtml(b.medicare_map)}
       <div class="cols">
         ${sectionCard(s.supporting_inpatient)}
         ${sectionCard(s.supporting_lower)}
@@ -923,6 +1030,7 @@ async function renderReview(id) {
         <p class="small muted">Uses only this patient's available chart and reference documents on file — no internet searches, guessing, or fabricated details.</p>
         <div class="ai-presets" data-testid="ai-presets">
           ${(cfg.ai_presets || [])
+            .filter((p) => !p.payer_types || !p.payer_types.length || p.payer_types.includes(b.payer_type))
             .map(
               (p) =>
                 `<button type="button" class="btn ai-preset-btn${p.primary ? " primary" : ""}" data-ai-preset="${esc(p.id)}" title="${esc(p.description || "")}">${esc(p.label)}</button>`,
@@ -1102,6 +1210,13 @@ async function renderCall(id) {
           <div class="results" id="results" data-testid="results"></div></section>
         <section class="card" data-testid="payer-panel"><h3>Payer: ${esc(b.payer)}</h3>
           ${sentenceList(p.payer_panel.sentences)}${refsHtml(p.payer_panel.refs, c.references)}
+          ${
+            b.medicare_map && b.medicare_map.ma_points.length
+              ? `<p class="small muted" style="margin-top:8px">Medicare Advantage call points:</p><ul class="section-list small" data-testid="ma-points">${b.medicare_map.ma_points
+                  .map((m) => `<li>${esc(m.text)} <span class="muted">(${esc(m.basis)})</span></li>`)
+                  .join("")}</ul>`
+              : ""
+          }
           ${payerRefs ? `<p class="small muted" style="margin-top:8px">Posted guidelines on file:</p><ul class="section-list small">${payerRefs}</ul>` : ""}
           <details style="margin-top:10px"><summary class="small" style="cursor:pointer">Reviewer quoted a guideline? Paste it to check the grid</summary>
             <textarea id="guideline" style="margin-top:8px" placeholder="Paste the guideline wording exactly as quoted"></textarea>

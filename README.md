@@ -1,7 +1,8 @@
 # Advisor Prep
 
 Prepares a physician advisor for **secondary reviews** and **peer-to-peer (P2P) calls** from one set of
-checked chart facts. Built from the v1 spec in [docs/SPEC.md](docs/SPEC.md).
+checked chart facts. Built from the v1 spec in [docs/SPEC.md](docs/SPEC.md). Clinical scores are described in
+[docs/SCORES.md](docs/SCORES.md) and the Medicare evidence map in [docs/MEDICARE_MAP.md](docs/MEDICARE_MAP.md).
 
 > **Fake patients only.** The app runs in `synthetic` mode until Mount Auburn IT approves it. In that mode it
 > only reads Epic's public test environment, the built-in synthetic test set, or pasted fake notes.

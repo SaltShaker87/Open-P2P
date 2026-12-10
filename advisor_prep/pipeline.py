@@ -14,6 +14,7 @@ from advisor_prep.config import Settings, load_settings
 from advisor_prep.grid import Grid, build_grid
 from advisor_prep.lenses.brief import P2PBrief, SecondaryBrief, _query_facts, build_p2p, build_secondary
 from advisor_prep.lenses.brief import _Facts as FactIndex
+from advisor_prep.medicare_map import MedicareMap, build_medicare_map
 from advisor_prep.models import (
     Category,
     ChartBundle,
@@ -54,6 +55,7 @@ class Brief(BaseModel):
     physician_phrases: list[str] = Field(default_factory=list)
     extraction_errors: list[str] = Field(default_factory=list)
     scores: Scores = Field(default_factory=Scores)
+    medicare_map: MedicareMap | None = None  # Medicare and Medicare Advantage only
 
     def fact(self, fact_id: str) -> Fact | None:
         return next((f for f in self.facts if f.fact_id == fact_id), None)
@@ -262,6 +264,9 @@ def build_brief(
     _check_sections([sec.physician_queries], ctx, engine, "secondary", rejections, set())
     _check_sections(p2p.sections(), ctx, engine, "p2p", rejections, query_ids)
 
+    scores = compute_scores(bundle)
+    mmap = build_medicare_map(bundle, shown, scores, payer.payer_type, settings.admission_window_hours, now)
+
     return Brief(
         built_at=datetime.now(),
         extractor=getattr(extractor, "name", "unknown"),
@@ -279,5 +284,6 @@ def build_brief(
         physician_dx=sorted(physician_dx),
         physician_phrases=sorted(physician_phrases),
         extraction_errors=list(getattr(extractor, "errors", [])),
-        scores=compute_scores(bundle),
+        scores=scores,
+        medicare_map=mmap,
     )

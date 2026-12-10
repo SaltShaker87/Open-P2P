@@ -11,6 +11,8 @@ from typing import Any
 
 from advisor_prep.config import load_yaml
 from advisor_prep.extract.llm import LLMClient
+from advisor_prep.medicare_ai import MAP_SCHEMA, checklist_prompt, map_plain_text, parse_map_json, verify_map
+from advisor_prep.medicare_ai import model_written_text as map_model_text
 from advisor_prep.models import ChartBundle, PayerType
 from advisor_prep.packet import Packet, build_packet, check_citations
 from advisor_prep.pipeline import Brief
@@ -41,6 +43,7 @@ def list_presets(group: str = "presets") -> list[dict[str, Any]]:
                 "label": str(p["label"]),
                 "description": str(p.get("description", "")),
                 "primary": bool(p.get("primary", False)),
+                "payer_types": [str(t) for t in p.get("payer_types", [])],
             }
         )
     return out
@@ -83,7 +86,13 @@ def gather_reference_docs(brief: Brief) -> tuple[list[dict[str, Any]], list[dict
         add_official(entry("mbpm_ch1_10"))
         add_official(entry("payer_guidelines"))
 
-    payer_docs = payer_entries(brief.payer_folder)
+    # The payer folder can hold the same entries (traditional Medicare's folder is "medicare"): list each once,
+    # and only the entries that apply to this payer type.
+    payer_docs = [
+        e
+        for e in payer_entries(brief.payer_folder)
+        if e["id"] not in seen_ids and (not e.get("applies_to") or payer_type.value in e["applies_to"])
+    ]
     return official, payer_docs
 
 
@@ -112,7 +121,12 @@ def build_patient_context(
         parts.append("\n".join(ref_lines))
 
         payer_lines = [f"=== PAYER-SPECIFIC DOCUMENTATION ({brief.payer}) ==="]
-        if payer_docs:
+        if not payer_docs and PayerType(brief.payer_type) == PayerType.MEDICARE:
+            docs_meta["payer"].append({"id": "official", "title": "The official Medicare documents", "status": ""})
+            payer_lines.append(
+                "This patient has traditional Medicare: the official Medicare documents above are this payer's rules."
+            )
+        elif payer_docs:
             for d in payer_docs:
                 docs_meta["payer"].append({"id": d["id"], "title": d["title"], "status": d.get("status", "")})
                 payer_lines.append(f"\n[{d['title']}]")
@@ -166,6 +180,22 @@ def _run_grounded_ai(
         max_tokens = int(preset.get("max_tokens", 1400))
         title = str(preset["label"])
         mode = str(preset["id"])
+        allowed = [str(t) for t in preset.get("payer_types", [])]
+        if allowed and payer_type.value not in allowed:
+            raise ValueError(f"{preset['label']} applies only to Medicare and Medicare Advantage patients.")
+        if preset.get("output") == "medicare_map":
+            return _run_medicare_map(
+                client,
+                bundle,
+                brief,
+                packet,
+                system_msg,
+                user_msg,
+                max_tokens,
+                title=title,
+                mode=mode,
+                docs_meta=docs_meta,
+            )
         if preset.get("output") == "ur_gaps":
             return _run_ur_gaps(
                 client, bundle, packet, system_msg, user_msg, max_tokens, title=title, mode=mode, docs_meta=docs_meta
@@ -243,6 +273,48 @@ def _run_ur_gaps(
         return {**base, "answer": cleaned, "ur_gaps": None, "ur_gaps_error": str(e), "rule_text": cleaned}
     result = verify_gaps(data, packet, bundle, sources)
     return {**base, "answer": gaps_plain_text(result), "ur_gaps": result, "rule_text": model_written_text(result)}
+
+
+def _run_medicare_map(
+    client: LLMClient,
+    bundle: ChartBundle,
+    brief: Brief,
+    packet: Packet,
+    system_msg: str,
+    user_msg: str,
+    max_tokens: int,
+    *,
+    title: str,
+    mode: str,
+    docs_meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Medicare evidence map: strict JSON from the model for the note-reading items, then the code checks."""
+    mmap = brief.medicare_map
+    if mmap is None:
+        raise ValueError("The Medicare evidence map was not built for this case. Rebuild the brief and try again.")
+    raw = client.chat(
+        [
+            {"role": "system", "content": system_msg},
+            {"role": "user", "content": f"{user_msg}\n\n{checklist_prompt(mmap)}"},
+        ],
+        schema=MAP_SCHEMA,
+        max_tokens=max_tokens,
+    )
+    base = {
+        "mode": mode,
+        "title": title,
+        "unchecked": True,
+        "model": client.model,
+        "docs_used": docs_meta,
+        "packet": packet.stats(),
+    }
+    try:
+        data = parse_map_json(raw)
+    except ValueError as e:
+        cleaned = _THINK_RE.sub("", raw or "").strip()
+        return {**base, "answer": cleaned, "medicare_map": None, "medicare_map_error": str(e), "rule_text": cleaned}
+    result = verify_map(data, packet, bundle, mmap)
+    return {**base, "answer": map_plain_text(result), "medicare_map": result, "rule_text": map_model_text(result)}
 
 
 def run_secondary_ai(

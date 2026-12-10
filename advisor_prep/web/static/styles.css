@@ -626,3 +626,18 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
   .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid, .theme-options { grid-template-columns: 1fr; }
   main { padding: 14px; }
 }
+
+/* Medicare evidence map */
+.map-timeline { margin-bottom: 8px; }
+.map-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.map-evidence { margin: 4px 0 4px; padding-left: 20px; }
+.map-evidence li { margin-bottom: 4px; }
+.map-evidence .map-context { color: var(--muted); font-size: 13px; }
+.map-ev-meta { font-size: 12px; color: var(--muted); }
+.map-timing { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-left: 4px; }
+.map-timing.at_admission { background: var(--surface-tint); color: var(--link-ink); }
+.map-timing.later { background: var(--warn-bg); color: var(--mod-ink); border-color: var(--warn-line); }
+.map-timing.unknown { background: var(--surface-subtle); color: var(--muted); }
+.map-flag { font-size: 11px; font-weight: 600; color: var(--mod-ink); }
+.doclink { cursor: pointer; border-bottom: 1px dotted var(--line-strong); }
+.doclink:hover { background: var(--surface-tint); border-bottom-color: var(--focus); }

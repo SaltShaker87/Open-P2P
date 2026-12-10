@@ -64,6 +64,7 @@ from advisor_prep.rules.engine import RuleEngine
 from advisor_prep.search import search
 from advisor_prep.storage import Store
 from advisor_prep.textutil import find_quote
+from advisor_prep.timeline import hospital_day
 from advisor_prep.worker import BriefWorker, effective_settings, make_extractor
 
 STATIC = Path(__file__).parent / "static"
@@ -770,6 +771,25 @@ def create_app(
             raise HTTPException(404, "This tag is not in the patient packet")
         store.log_access(u["username"], case_id, f"view source {info.tag}")
         return {**info.public(), "text": tag_source_text(info, bundle)}
+
+    @app.get("/api/cases/{case_id}/docs/{doc_id}/source")
+    def doc_source(case_id: str, doc_id: str, quote: str = "", u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        """A whole note with one quoted sentence highlighted (evidence-map quotes that are not checked facts)."""
+        _, bundle, _ = load(case_id)
+        doc = bundle.doc(doc_id)
+        if not doc:
+            raise HTTPException(404, "This note is not in the gathered chart")
+        store.log_access(u["username"], case_id, f"view source {doc_id}")
+        span = (find_quote(quote, doc.text) if quote else None) or (0, 0)
+        return {
+            "label": f"{doc.doc_type} ({doc.author}, {doc.datetime:%Y-%m-%d %H:%M})",
+            "author": doc.author,
+            "datetime": doc.datetime.isoformat(),
+            "day": max(1, hospital_day(doc.datetime, bundle.encounter.arrival)),
+            "text": doc.text,
+            "start": span[0],
+            "end": span[1],
+        }
 
     @app.post("/api/cases/{case_id}/ai-review")
     def ai_review(case_id: str, body: AIReviewBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:

@@ -434,3 +434,38 @@ def test_missing_order_time_and_uncredentialed_note_flow_into_medicare_map(
     assert exp_item.evidence[0].practitioner is True
     # Uncredentialed note must not contribute a physician diagnosis either.
     assert not any(f.category.value == "diagnosis (physician-documented)" for f in brief.facts)
+
+
+def test_gather_resolves_patient_by_sandbox_mrn(key_path: tuple[Path, rsa.RSAPublicKey]) -> None:
+    from advisor_prep.gather.fhir import SANDBOX_MRN_OID
+
+    path, _pub = key_path
+    seen_identifiers: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if url.startswith(TOKEN):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        p = url.split("/R4/", 1)[1].split("?")[0]
+        if p.startswith("Patient/"):
+            return httpx.Response(404)
+        if p == "Patient":
+            ident = req.url.params.get("identifier", "")
+            seen_identifiers.append(ident)
+            if ident == f"{SANDBOX_MRN_OID}|203710":
+                return httpx.Response(200, json=bundle(RESOURCES["Patient/p1"]))
+            return httpx.Response(200, json=bundle())
+        if p == "Encounter":
+            assert req.url.params.get("patient") == "p1"
+            return httpx.Response(200, json=bundle(RESOURCES["Encounter/e1"]))
+        return httpx.Response(200, json=bundle())
+
+    g = EpicFhirGatherer(epic_settings(path), transport=httpx.MockTransport(handler))
+    b = g.gather(GatherRequest(patient_id="203710"))
+    assert b.patient.name == "Testpatient, Fhir"
+    assert b.encounter.encounter_id == "e1"
+    assert seen_identifiers == ["203710", f"{SANDBOX_MRN_OID}|203710"]
+
+    # Unknown ID/MRN gives a clear error message.
+    with pytest.raises(FhirError, match="No Epic patient found for '999999'"):
+        g.gather(GatherRequest(patient_id="999999"))

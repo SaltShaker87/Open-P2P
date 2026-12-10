@@ -520,6 +520,10 @@ def test_settings_custom_endpoint_and_live_build(page: Page, tmp_path: Path) -> 
         expect(page.locator("[data-testid=fhir-status]")).to_contain_text("Epic FHIR settings saved")
         page.click("[data-nav=new]")
         page.click("[data-tab=fhir]")
+        link = page.locator("[data-testid=sandbox-patients-link]")
+        expect(link).to_be_visible()
+        expect(link).to_have_attribute("href", "https://fhir.epic.com/Documentation?docId=testpatients")
+        expect(page.locator("[data-sandbox-pid='e0w0LEDCYtfckT6N.CkJKCw3']")).to_contain_text("203710")
         page.click("[data-sandbox-pid='e0w0LEDCYtfckT6N.CkJKCw3']")
         expect(page.locator("#pid")).to_have_value("e0w0LEDCYtfckT6N.CkJKCw3")
         # Submitting with no Patient ID shows the backup error box and re-enables the button

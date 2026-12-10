@@ -19,31 +19,50 @@ CONFIG_DIR = Path(os.environ.get("ADVISOR_PREP_CONFIG_DIR", ROOT / "config"))
 DEFAULT_SANDBOX_KEY_PATH = "data/epic_sandbox/privatekey.pem"
 DEFAULT_SANDBOX_CERT_PATH = "data/epic_sandbox/publickey509.pem"
 
+SANDBOX_TEST_PATIENTS_URL = "https://fhir.epic.com/Documentation?docId=testpatients"
+
 SANDBOX_PATIENTS: list[dict[str, str]] = [
     {
         "name": "Warren McGinnis",
         "id": "e0w0LEDCYtfckT6N.CkJKCw3",
+        "mrn": "203710",
         "note": "Notes, vitals, labs, procedures",
     },
     {
         "name": "Elijah Davis",
         "id": "egqBHVfQlt4Bw3XGXoxVxHg3",
+        "mrn": "203709",
         "note": "Notes, medications, conditions",
     },
     {
         "name": "Olivia Roberts",
         "id": "eh2xYHuzl9nkSFVvV3osUHg3",
+        "mrn": "203715",
         "note": "Notes, conditions",
     },
     {
         "name": "Camila Lopez",
         "id": "erXuFYUfucBZaryVksYEcMg3",
+        "mrn": "203713",
         "note": "Labs, medications, procedures",
     },
     {
         "name": "Derrick Lin",
         "id": "eq081-VQEgP8drUUqCWzHfw3",
+        "mrn": "203711",
         "note": "Medications, conditions",
+    },
+    {
+        "name": "Linda Ross",
+        "id": "eIXesllypH3M9tAA5WdJftQ3",
+        "mrn": "203712",
+        "note": "Medications, vitals, conditions",
+    },
+    {
+        "name": "Desiree Powell",
+        "id": "eAB3mDIBBcyUKviyzrxsnAw3",
+        "mrn": "203714",
+        "note": "Vitals, immunizations",
     },
 ]
 

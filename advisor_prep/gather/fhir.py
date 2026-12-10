@@ -35,6 +35,7 @@ from advisor_prep.models import (
 log = logging.getLogger(__name__)
 
 SANDBOX_PREFIX = "https://fhir.epic.com/"
+SANDBOX_MRN_OID = "urn:oid:1.2.840.114350.1.13.0.1.7.5.737384.14"
 
 # LOINC -> observation kind
 LOINC_KIND = {
@@ -520,11 +521,42 @@ class EpicFhirGatherer:
                 )
         return docs
 
+    def _search_patient_by_identifier(self, identifier: str) -> dict[str, Any] | None:
+        try:
+            bundle = self._get("Patient", {"identifier": identifier}).json()
+        except FhirError:
+            return None
+        for entry in bundle.get("entry", []):
+            res = entry.get("resource") or {}
+            if res.get("resourceType") == "Patient" and res.get("id"):
+                return res
+        return None
+
+    def _resolve_patient(self, raw_id: str) -> tuple[str, Patient]:
+        raw = raw_id.strip()
+        try:
+            res = self._get(f"Patient/{raw}").json()
+            return str(res.get("id") or raw), map_patient(res)
+        except FhirError as e:
+            if not any(code in str(e) for code in ("-> 400", "-> 404")):
+                raise
+        # Fall back to FHIR identifier search so an MRN (or system|value) works as well as a FHIR logical ID.
+        candidates = [raw]
+        if self.s.fhir_base_url.startswith(SANDBOX_PREFIX) and "|" not in raw:
+            candidates.append(f"{SANDBOX_MRN_OID}|{raw}")
+        for cand in candidates:
+            found = self._search_patient_by_identifier(cand)
+            if found is not None:
+                return str(found["id"]), map_patient(found)
+        raise FhirError(
+            f"No Epic patient found for '{raw}'. Enter a FHIR ID (for example e0w0LEDCYtfckT6N.CkJKCw3) "
+            "or an MRN recognized by Epic."
+        )
+
     def gather(self, request: GatherRequest) -> ChartBundle:
-        if not request.patient_id:
+        if not request.patient_id or not request.patient_id.strip():
             raise ValueError("FHIR gathering needs a patient id")
-        pid = request.patient_id
-        patient = map_patient(self._get(f"Patient/{pid}").json())
+        pid, patient = self._resolve_patient(request.patient_id)
         if request.encounter_id:
             enc = map_encounter(self._get(f"Encounter/{request.encounter_id}").json())
         else:

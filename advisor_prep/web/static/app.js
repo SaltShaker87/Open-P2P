@@ -807,12 +807,18 @@ async function renderNew() {
     <div class="field"><label for="free">Denial reason, payer's quoted guideline, notes (optional)</label><textarea id="free"></textarea></div>`;
   const sandboxPicks = (c.sandbox_patients || []).length
     ? `<div class="sandbox-picks" data-testid="sandbox-picks">
-        <span class="small muted">Epic sandbox fake patients (click to fill):</span>
+        <div class="sandbox-picks-head">
+          <span class="small muted">Epic sandbox fake patients (click to fill):</span>
+          ${c.sandbox_patients_url
+            ? `<a class="small" href="${esc(c.sandbox_patients_url)}" target="_blank" rel="noopener noreferrer" data-testid="sandbox-patients-link">Browse all Epic test patients (FHIR IDs &amp; MRNs) ↗</a>`
+            : ""}
+        </div>
         <div class="type-picker">${c.sandbox_patients
-          .map(
-            (p) =>
-              `<button type="button" data-sandbox-pid="${esc(p.id)}" title="${esc(p.note)}">${esc(p.name)}</button>`,
-          )
+          .map((p) => {
+            const tip = `${p.note}${p.mrn ? ` · MRN ${p.mrn}` : ""} · FHIR ID ${p.id}`;
+            const mrnTag = p.mrn ? ` <span class="muted">(${esc(p.mrn)})</span>` : "";
+            return `<button type="button" data-sandbox-pid="${esc(p.id)}" title="${esc(tip)}">${esc(p.name)}${mrnTag}</button>`;
+          })
           .join("")}</div>
       </div>`
     : "";

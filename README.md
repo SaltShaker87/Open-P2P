@@ -116,6 +116,27 @@ base_url = "http://127.0.0.1:8000/v1"
 model = "nvidia/Nemotron-3.5-Bolt-74B-A9B"
 ```
 
+### Connecting to the DGX Spark (`ZGX-spark`)
+
+- **Spark addresses:** SSH alias `ZGX-spark`, Tailscale IP `100.69.34.29` (LAN `10.207.30.218`).
+- **Primary runtime — vLLM in Docker (`~/advisor-prep-vllm` on the Spark, spec target):**
+  1. Start the container on the Spark (binds to `127.0.0.1:8000` only):
+     ```bash
+     ssh ZGX-spark '~/advisor-prep-vllm/start.sh'
+     ```
+     (Check with `ssh ZGX-spark '~/advisor-prep-vllm/status.sh'`, stop with `ssh ZGX-spark '~/advisor-prep-vllm/stop.sh'`.)
+  2. When running Advisor Prep on your Mac, tunnel port `8000` from the Spark:
+     ```bash
+     ssh -N -L 8000:127.0.0.1:8000 ZGX-spark
+     ```
+  3. In Advisor Prep **Settings → AI model**, use:
+     - **Base URL:** `http://127.0.0.1:8000/v1`
+     - **Model:** `nvidia/Nemotron-3.5-Bolt-74B-A9B`
+- **Quick smoke-test option (already running on the Spark) — Ollama via Token Annihilator proxy:**
+  - **Base URL:** `http://100.69.34.29:11435/v1` (no SSH tunnel needed; direct Ollama is `:11434/v1`, dashboard is `http://100.69.34.29:11480`).
+  - **Models:** click **Load models** in Settings (e.g., `nemotron-3.5-bolt:latest`, `qwen3.8:27b`, `nemotron-3.5-lightning:latest`).
+  - Per [docs/SPEC.md](docs/SPEC.md), use **vLLM** above for evaluations and production rather than Ollama.
+
 `extractor = "heuristic"` is a pattern-based, no-AI note extractor. It runs offline, keeps the tests
 deterministic, and is the baseline a model must beat. Structured data (MAR, flowsheets, labs, encounter) is
 always turned into facts by code, without AI. In `real` data mode the client refuses any model endpoint that

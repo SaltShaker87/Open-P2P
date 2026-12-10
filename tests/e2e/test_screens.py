@@ -267,6 +267,17 @@ def test_pneumonia_condition_scores(page: Page) -> None:
     assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
 
 
+def test_gi_bleed_condition_score(page: Page) -> None:
+    create_testset_case(page, "c09")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card).to_contain_text("GI bleeding scores")
+    score = card.locator("[data-testid=condition-score]")
+    expect(score).to_have_count(1)
+    expect(score).to_contain_text("Glasgow-Blatchford ≥ 7")
+    expect(score).to_contain_text("Hemoglobin (female): 6.8 g/dL (6)")
+    card.screenshot(path="test-results/screens/19_gi_bleed_scores.png")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})

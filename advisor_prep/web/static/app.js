@@ -393,24 +393,30 @@ function flagsHtml(sc) {
 function conditionScoresHtml(sc) {
   const list = sc.condition || [];
   if (!list.length) return "";
-  const pts = (c) => (c.points === null || c.points === undefined ? "" : ` (${c.at_least ? "≥ " : ""}${c.points})`);
-  const blocks = list
-    .map((cs) => {
-      const scored = cs.components.filter((c) => c.points !== null && c.points !== undefined);
-      const missing = cs.components.filter((c) => c.points === null || c.points === undefined);
-      return `<div class="cond-score" data-testid="condition-score">
-        <div><strong>${esc(cs.label)}</strong>${cs.band ? ` <span class="small">· ${esc(cs.band)}</span>` : ""}</div>
-        <div class="small muted">${esc(cs.basis)}</div>
-        <ul class="small cond-comps">${scored.map((c) => `<li>${esc(c.name)}: ${esc(c.value)}${esc(pts(c))}</li>`).join("")}</ul>
-        ${missing.length ? `<div class="small muted">Unknown, not counted as normal: ${esc(missing.map((c) => c.name).join(", "))}.</div>` : ""}
-        ${cs.note ? `<div class="small muted">${esc(cs.note)}</div>` : ""}
-      </div>`;
+  const known = (c) => c.points !== null && c.points !== undefined;
+  const pts = (c) => (known(c) ? ` (${c.at_least ? "≥ " : ""}${c.points})` : "");
+  const block = (cs) => {
+    const shown = cs.components.filter((c) => known(c) || c.info);
+    const missing = cs.components.filter((c) => !known(c) && !c.info);
+    return `<div class="cond-score" data-testid="condition-score">
+      <div><strong>${esc(cs.label)}</strong>${cs.band ? ` <span class="small">· ${esc(cs.band)}</span>` : ""}</div>
+      <div class="small muted">${esc(cs.basis)}</div>
+      ${shown.length ? `<ul class="small cond-comps">${shown.map((c) => `<li>${esc(c.name)}: ${esc(c.value)}${esc(pts(c))}</li>`).join("")}</ul>` : ""}
+      ${missing.length ? `<div class="small muted">Unknown, not counted as normal: ${esc(missing.map((c) => c.name).join(", "))}.</div>` : ""}
+      ${cs.note ? `<div class="small muted">${esc(cs.note)}</div>` : ""}
+    </div>`;
+  };
+  const groups = [...new Set(list.map((cs) => cs.condition))];
+  return groups
+    .map((cond) => {
+      const items = list.filter((cs) => cs.condition === cond);
+      const first = items[0];
+      const dx = first.dx_quote ? ` Documented: “${esc(first.dx_quote)}”` : "";
+      return `<h3 class="scores-sub">${esc(cond.charAt(0).toUpperCase() + cond.slice(1))} scores</h3>
+        <p class="small muted">Shown because a physician documented ${esc(cond)}; ${esc(first.window)}.${dx}</p>
+        ${items.map(block).join("")}`;
     })
     .join("");
-  const first = list[0];
-  const dx = first.dx_quote ? ` Diagnosis documented: “${esc(first.dx_quote)}”` : "";
-  return `<h3 class="scores-sub">${esc(first.condition.charAt(0).toUpperCase() + first.condition.slice(1))} scores</h3>
-    <p class="small muted">Shown because a physician documented ${esc(first.condition)}; ${esc(first.window)}.${dx}</p>${blocks}`;
 }
 
 function scoresHtml(sc) {

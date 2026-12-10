@@ -646,8 +646,13 @@ def _scores_section(scores: Scores, b: _Builder) -> str:
             f"{cs['name']} (shown because a physician documented {cs['condition']}{dx_tag}; {cs['window']}): "
             f"{cs['label']}{band}. Basis: {cs['basis']}"
         )
-        lines.append("  Scored: " + " · ".join(comp_text(c, ": ") for c in comps if c.points is not None))
-        missing = [f"{c.name} ({c.value})" for c in comps if c.points is None]
+        scored = [comp_text(c, ": ") for c in comps if c.points is not None and not c.info]
+        if scored:
+            lines.append("  Scored: " + " · ".join(scored))
+        context = [comp_text(c, ": ") for c in comps if c.info]
+        if context:
+            lines.append("  Context (not scored): " + " · ".join(context))
+        missing = [f"{c.name} ({c.value})" for c in comps if c.points is None and not c.info]
         if missing:
             lines.append("  Not charted or not found (counted as unknown, not as normal): " + "; ".join(missing))
         if cs.get("note"):

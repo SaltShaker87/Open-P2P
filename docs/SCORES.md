@@ -151,12 +151,40 @@ them normal.
 - No validated admission score exists for AF with fast ventricular rate, UTI/pyelonephritis, or
   dehydration. For those, only lab flags and NEWS2/SOFA apply.
 
-## Build order
+## Condition scores: how they are built (all built)
 
-1. ~~Lab threshold flags~~ (done)
-2. ~~SOFA~~ (done; test case c21 septic shock)
-3. ~~CURB-65 + PSI~~ (done)
-4. Glasgow-Blatchford (+ Oakland)
+Code: `advisor_prep/condition_scores/` (`base.py` holds the shared rules below).
+
+- **Diagnosis gate.** A physician's non-negated mention, skipping "history of X" phrasing. Heart failure
+  and COPD need acute wording ("acute on chronic", "exacerbation"), so a history line in another
+  admission does not bring the score in. Chronic pancreatitis alone does not count. "Pleuritic chest
+  pain" does not bring in HEART.
+- **Documented absence.** "No melena", "denies syncope" and "no history of stroke" count as 0.
+  "Possible", "rule out" and "concern for" stay unknown. For past problems the wording must be about
+  history: "no signs of DTs" today is not "no previous DTs".
+- **Ranges.** When an unknown item could lower a score (Canadian Syncope has negative items), the
+  label shows the charted total and the possible range instead of "≥".
+
+| Score | Where it differs from the paper |
+|---|---|
+| Glasgow-Blatchford | Upper GI bleed. If the physician wrote only "GI bleed", both GBS and Oakland show, with a note. |
+| Oakland | Lower GI bleed. Rectal exam read from notes (blood vs. no blood). |
+| ADHERE | Tree on worst BUN, SBP and creatinine in 24 h (the paper used admission values). Shows "not determinable" when BUN or SBP is missing. |
+| BAP-65 | Altered mental status: ACVPU, GCS < 14, or a confusion mention. Age is shown as context; class is I–V. |
+| DKA severity | Lowest pH and bicarbonate in 24 h; falls back to a value a physician wrote in a note (quoted). The more severe grade is shown. Anion gap and glucose are context. |
+| BISAP | SIRS counts as present with 2 criteria charted; absent only if it cannot reach 2. |
+| Modified Marshall | Whole stay. SBP < 90 scores ≥ 1 unless pH is charted (fluid response is not in the data). Persistent = failing readings spanning over 48 h with no normal reading between. |
+| HEART | History (suspicion) is always unknown. ECG read from note wording. Troponin flagged high counts ≥ 1 (the multiple of the limit is not available). A physician-written HEART score is shown alongside. |
+| sPESI | Hestia is not scored (judgment items). |
+| Canadian Syncope | ECG items (QTc, QRS, axis) from note numbers or wording; ED diagnosis from physician notes in the first 24 h. |
+| PAWSS | History items from physician notes; a prior withdrawal seizure or DTs implies a prior withdrawal episode. |
+
+## Build order (done)
+
+1. Lab threshold flags
+2. SOFA (test case c21 septic shock)
+3. CURB-65 + PSI
+4. Glasgow-Blatchford + Oakland
 5. ADHERE + BAP-65
-6. DKA severity, BISAP / Marshall
-7. HEART, sPESI/Hestia, Canadian Syncope, PAWSS
+6. DKA severity, BISAP + modified Marshall
+7. HEART, sPESI, Canadian Syncope, PAWSS (Hestia not scored)

@@ -279,5 +279,5 @@ def build_brief(
         physician_dx=sorted(physician_dx),
         physician_phrases=sorted(physician_phrases),
         extraction_errors=list(getattr(extractor, "errors", [])),
-        scores=compute_scores(bundle, physician_dx),
+        scores=compute_scores(bundle),
     )

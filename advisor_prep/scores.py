@@ -50,6 +50,7 @@ class ScoreComponent(BaseModel):
     points: int | None = None  # None = input not charted
     obs_id: str | None = None
     admin_id: str | None = None  # MAR row, for vasopressor components
+    info: bool = False  # shown for context, not scored (anion gap, a physician-documented score)
     doc_id: str | None = None  # note, for findings only notes give (confusion, comorbidities)
     at_least: bool = False  # points are a lower bound (e.g. vasopressor running, dose not in mcg/kg/min)
 
@@ -425,6 +426,34 @@ def _gcs(o: Observation) -> float | None:
     return v if v is not None and 3 <= v <= 15 else None
 
 
+def pf_ratios(bundle: ChartBundle) -> tuple[list[tuple[Observation, int, float, float, bool]], bool]:
+    """(PaO2 row, PaO2/FiO2, PaO2, FiO2, on respiratory support) for each arterial PaO2 with a charted FiO2
+    in the hour before, or on room air (0.21). Second value: a PaO2 was charted without a usable FiO2.
+    FiO2 is never estimated from an oxygen flow rate."""
+    obs = sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id))
+    oxy = [o for o in obs if o.kind in ("o2", "fio2")]
+    out: list[tuple[Observation, int, float, float, bool]] = []
+    missing_fio2 = False
+    for o in obs:
+        pao2 = _pao2(o)
+        if pao2 is None:
+            continue
+        prior = [r for r in oxy if r.datetime <= o.datetime]
+        fio2_rows = [r for r in prior if r.kind == "fio2" and o.datetime - r.datetime <= VITAL_SET_WINDOW]
+        last_o2 = next((r for r in reversed(prior) if r.kind == "o2"), None)
+        support = bool(last_o2 and RESP_SUPPORT.search((last_o2.device or "").lower()))
+        fio2: float | None = None
+        if fio2_rows and (f := _fio2(fio2_rows[-1])) is not None:
+            fio2 = f
+        elif last_o2 is not None and not _on_oxygen(last_o2):
+            fio2 = 0.21
+        if fio2 is None:
+            missing_fio2 = True
+            continue
+        out.append((o, round(pao2 / fio2), pao2, fio2, support))
+    return out, missing_fio2
+
+
 def sofa_by_day(bundle: ChartBundle) -> tuple[list[DayScore], list[str]]:
     arrival = bundle.encounter.arrival
     obs = sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id))
@@ -511,25 +540,8 @@ def sofa_by_day(bundle: ChartBundle) -> tuple[list[DayScore], list[str]]:
         )
 
     # Respiration: arterial PaO2 with FiO2 charted within the hour before (room air = 0.21).
-    oxy = [o for o in obs if o.kind in ("o2", "fio2")]
-    pao2_without_fio2 = False
-    for o in obs:
-        pao2 = _pao2(o)
-        if pao2 is None:
-            continue
-        prior = [r for r in oxy if r.datetime <= o.datetime]
-        fio2_rows = [r for r in prior if r.kind == "fio2" and o.datetime - r.datetime <= VITAL_SET_WINDOW]
-        last_o2 = next((r for r in reversed(prior) if r.kind == "o2"), None)
-        support = bool(last_o2 and RESP_SUPPORT.search((last_o2.device or "").lower()))
-        fio2: float | None = None
-        if fio2_rows and (f := _fio2(fio2_rows[-1])) is not None:
-            fio2 = f
-        elif last_o2 is not None and not _on_oxygen(last_o2):
-            fio2 = 0.21
-        if fio2 is None:
-            pao2_without_fio2 = True
-            continue
-        pf = round(pao2 / fio2)
+    ratios, pao2_without_fio2 = pf_ratios(bundle)
+    for o, pf, pao2, fio2, support in ratios:
         offer(
             "Respiration",
             day(o.datetime),
@@ -837,7 +849,7 @@ def lab_flags(bundle: ChartBundle) -> tuple[list[LabFlag], list[str]]:
     return flags, not_drawn
 
 
-def compute_scores(bundle: ChartBundle, physician_dx: set[str] | None = None) -> Scores:
+def compute_scores(bundle: ChartBundle) -> Scores:
     from advisor_prep.condition_scores import condition_scores
 
     news2 = news2_by_day(bundle)
@@ -851,7 +863,7 @@ def compute_scores(bundle: ChartBundle, physician_dx: set[str] | None = None) ->
         notes.insert(
             0, "NEWS2: consciousness level (ACVPU) is not charted in the gathered data, so totals are lower bounds."
         )
-    condition = [c.model_dump() for c in condition_scores(bundle, physician_dx)]
+    condition = [c.model_dump() for c in condition_scores(bundle)]
     return Scores(
         news2=news2, kdigo=kdigo, sofa=sofa, condition=condition, flags=flags, flags_not_drawn=not_drawn, notes=notes
     )

@@ -176,8 +176,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- top bar */
 .topbar {
   position: sticky; top: 0; z-index: 10;
-  display: flex; align-items: center; gap: 14px;
-  padding: 0 20px; height: 52px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 8px 20px; min-height: 52px;
   background: var(--topbar-bg); color: var(--topbar-ink);
   border-bottom: 1px solid var(--topbar-border);
 }
@@ -212,7 +212,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar .link { color: var(--topbar-ink); white-space: nowrap; }
 
 .theme-switcher {
-  display: inline-flex; align-items: center; gap: 2px;
+  display: inline-flex; align-items: center; gap: 2px; margin-left: auto;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 6px; padding: 2px;
 }
@@ -612,7 +612,7 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
 @keyframes ap-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1140px) {
-  .topbar { gap: 8px; padding: 0 12px; }
+  .topbar { gap: 6px 8px; padding: 6px 12px; }
   .topbar nav { gap: 2px; }
   .topbar nav a { padding: 5px 7px; font-size: 14px; }
   .brand { gap: 6px; font-size: 15px; }

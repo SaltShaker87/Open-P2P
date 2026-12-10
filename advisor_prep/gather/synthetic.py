@@ -224,9 +224,9 @@ class TestsetGatherer:
 
 _HEADER = re.compile(r"^===\s*(.+?)\s*===\s*$", re.M)
 ROLE_WORDS = {
-    "physician": ["md", "do", "physician", "hospitalist", "attending", "resident"],
-    "np": ["np", "nurse practitioner"],
-    "pa": ["pa-c", "physician assistant"],
+    "np": ["np", "aprn", "arnp", "crnp", "fnp", "agacnp", "dnp", "nurse practitioner"],
+    "pa": ["pa-c", "pa", "physician assistant"],
+    "physician": ["md", "do", "mbbs", "physician", "hospitalist", "attending", "resident"],
     "nurse": ["rn", "nurse", "lpn"],
     "pt": ["pt", "dpt", "physical therapist"],
     "ot": ["ot", "otr", "occupational therapist"],

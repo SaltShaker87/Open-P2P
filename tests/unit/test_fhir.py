@@ -15,7 +15,15 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from advisor_prep.config import Settings
 from advisor_prep.extract.heuristic import HeuristicExtractor
 from advisor_prep.gather.base import GatherRequest
-from advisor_prep.gather.fhir import EpicFhirGatherer, FhirError, html_to_text, map_coverage, map_observation
+from advisor_prep.gather.fhir import (
+    EpicFhirGatherer,
+    FhirError,
+    html_to_text,
+    map_coverage,
+    map_encounter,
+    map_observation,
+    role_for,
+)
 from advisor_prep.models import RequestType
 from advisor_prep.pipeline import build_brief
 
@@ -275,3 +283,154 @@ def test_mappers_for_score_inputs() -> None:
     # Ventilator FiO2 is a fraction, not an oxygen flow in L/min.
     fio2 = map_observation(obs("19994-3", valueQuantity={"value": 40, "unit": "%"}), 0)
     assert [(o.kind, o.value, o.unit) for o in fio2] == [("fio2", "40", "%")]
+
+
+def test_epic_encounter_class_and_missing_order_time() -> None:
+    # Real Epic sandbox Inpatient encounter: numeric class code "3" + type "Inpatient" + ip-admit-datetime extension.
+    warren = map_encounter(
+        {
+            "id": "e-warren",
+            "class": {"code": "3", "display": "Admission"},
+            "type": [{"coding": [{"code": "101", "display": "Inpatient"}], "text": "Inpatient"}],
+            "period": {"start": "2019-05-28T10:00:00"},
+            "hospitalization": {
+                "extension": [
+                    {
+                        "url": "http://open.epic.com/FHIR/StructureDefinition/extension/ip-admit-datetime",
+                        "valueDateTime": "2019-05-28T15:22:00",
+                    }
+                ]
+            },
+        }
+    )
+    assert warren.admit_status == "inpatient"
+    assert warren.admit_order_time is not None and warren.admit_order_time.hour == 15
+
+    # Observation encounter with numeric class code and no admission order time -> admit_order_time stays None.
+    obs_enc = map_encounter(
+        {
+            "id": "e-obs",
+            "class": {"code": "3", "display": "Admission"},
+            "type": [{"text": "Observation"}],
+            "period": {"start": "2025-02-01T08:00:00"},
+            "hospitalization": None,
+        }
+    )
+    assert obs_enc.admit_status == "observation"
+    assert obs_enc.admit_order_time is None
+
+    # Sandbox outpatient and preadmission numeric codes without hospitalization.
+    op = map_encounter(
+        {
+            "id": "e-op",
+            "class": {"code": "13", "display": "Support OP Encounter"},
+            "type": [{"text": "Office Visit"}],
+            "period": {"start": "2019-05-24T05:00:00"},
+        }
+    )
+    assert op.admit_status == "outpatient" and op.admit_order_time is None
+
+    preadm = map_encounter(
+        {
+            "id": "e-pre",
+            "class": {"code": "2", "display": "Preadmission"},
+            "period": {"start": "2023-06-06T16:20:00"},
+        }
+    )
+    assert preadm.admit_status == "preadmission" and preadm.admit_order_time is None
+
+
+def test_role_for_requires_credentials_for_practitioners() -> None:
+    # Uncredentialed sandbox authors writing "Progress Notes" or "H&P" must NOT count as physicians.
+    assert role_for("User Interconnect", "Progress Notes") == "other"
+    assert role_for("User Fhir", "H&P") == "other"
+    assert role_for("User Epic", "Consults") == "other"
+
+    # Explicit practitioner credentials still resolve properly.
+    assert role_for("Physician One Cardiology, MD", "H&P") == "physician"
+    assert role_for("Sam Patel, DO", "Progress Notes") == "physician"
+    assert role_for("Taylor Reed, NP", "Progress Notes") == "np"
+    assert role_for("Jordan Kim, PA-C", "Progress Notes") == "pa"
+    assert role_for("Casey Lee, Physician Assistant", "Progress Notes") == "pa"
+
+    # Non-practitioner note types still resolve without credentials.
+    assert role_for("User Interconnect", "Nursing Note") == "nurse"
+    assert role_for("Dana Brooks", "PT Evaluation") == "pt"
+
+
+def test_missing_order_time_and_uncredentialed_note_flow_into_medicare_map(
+    key_path: tuple[Path, rsa.RSAPublicKey],
+) -> None:
+    path, _pub = key_path
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if url.startswith(TOKEN):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        p = url.split("/R4/", 1)[1].split("?")[0]
+        if p == "Patient/p-mcr":
+            return httpx.Response(200, json=RESOURCES["Patient/p1"])
+        if p == "Encounter/e-mcr":
+            return httpx.Response(
+                200,
+                json={
+                    "resourceType": "Encounter",
+                    "id": "e-mcr",
+                    "class": {"code": "3", "display": "Admission"},
+                    "type": [{"text": "Inpatient"}],
+                    "period": {"start": "2025-01-05T14:20:00", "end": "2025-01-08T11:00:00"},
+                },
+            )
+        if p == "DocumentReference":
+            return httpx.Response(
+                200,
+                json=bundle(
+                    {
+                        "resourceType": "DocumentReference",
+                        "id": "doc-anon",
+                        "date": "2025-01-05T16:00:00",
+                        "type": {"text": "Progress Notes"},
+                        "author": [{"display": "User Interconnect"}],
+                        "content": [{"attachment": {"url": "Binary/b-anon", "contentType": "text/plain"}}],
+                    },
+                    {
+                        "resourceType": "DocumentReference",
+                        "id": "doc-md",
+                        "date": "2025-01-05T17:00:00",
+                        "type": {"text": "Progress Notes"},
+                        "author": [{"display": "Ana Lee, MD"}],
+                        "content": [{"attachment": {"url": "Binary/b-md", "contentType": "text/plain"}}],
+                    },
+                ),
+            )
+        if p == "Binary/b-anon":
+            return httpx.Response(
+                200, text="Acute on chronic systolic heart failure. Expect stay beyond two midnights."
+            )
+        if p == "Binary/b-md":
+            return httpx.Response(200, text="Expect stay beyond two midnights for IV diuresis.")
+        if p == "Coverage":
+            return httpx.Response(
+                200, json=bundle({"resourceType": "Coverage", "status": "active", "payor": [{"display": "Medicare"}]})
+            )
+        return httpx.Response(200, json=bundle())
+
+    g = EpicFhirGatherer(epic_settings(path), transport=httpx.MockTransport(handler))
+    b = g.gather(GatherRequest(patient_id="p-mcr", encounter_id="e-mcr"))
+    assert b.encounter.admit_status == "inpatient"
+    assert b.encounter.admit_order_time is None
+    assert [d.author_role for d in b.documents] == ["other", "physician"]
+
+    brief = build_brief(b, HeuristicExtractor(), RequestType.ADMISSION_STATUS, Settings())
+    assert brief.medicare_map is not None
+    assert brief.medicare_map.timeline.order_time is None
+    order_item = brief.medicare_map.item("inpatient_order")
+    exp_item = brief.medicare_map.item("expectation_at_admission")
+    assert order_item is not None and order_item.status == "NOT_DOCUMENTED"
+    assert exp_item is not None and exp_item.status == "UNCLEAR"
+    assert len(exp_item.evidence) == 1
+    assert exp_item.evidence[0].doc_id == "doc-md"
+    assert exp_item.evidence[0].timing == "unknown"
+    assert exp_item.evidence[0].practitioner is True
+    # Uncredentialed note must not contribute a physician diagnosis either.
+    assert not any(f.category.value == "diagnosis (physician-documented)" for f in brief.facts)

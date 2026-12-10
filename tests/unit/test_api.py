@@ -364,3 +364,24 @@ def test_fhir_settings_test_and_case_gather(settings: Settings, store: Store, tm
         case = c.get(f"/api/cases/{created.json()['id']}").json()
         assert case["patient_name"] == "Testpatient, Fhir"
         assert case["brief"]["grid"]["rows"][2]["rating"] == "strong"
+
+        # Dev-mode FHIR case accepts a manual payer override (useful for Epic sandbox patients without Coverage)
+        mcr = c.post(
+            "/api/cases",
+            json={"source": "fhir", "patient_id": "p1", "encounter_id": "e1", "payer": "Medicare"},
+        )
+        assert mcr.status_code == 200
+        mcr_case = c.get(f"/api/cases/{mcr.json()['id']}").json()
+        assert mcr_case["payer_type"] == "medicare"
+        assert "Medicare" in mcr_case["payer"]
+        assert mcr_case["brief"]["medicare_map"] is not None
+
+
+def test_real_mode_refuses_fhir_payer_override(settings: Settings, store: Store) -> None:
+    settings.data_mode = "real"
+    store.create_user("a", "long-enough-pw", "A")
+    app = create_app(settings, store, sync_build=True, start_background=False)
+    with TestClient(app) as c:
+        c.post("/api/login", json={"username": "a", "password": "long-enough-pw"})
+        r = c.post("/api/cases", json={"source": "fhir", "patient_id": "p1", "payer": "Medicare"})
+        assert r.status_code == 403

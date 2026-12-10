@@ -52,14 +52,24 @@ LOINC_KIND = {
     "3150-0": "fio2",  # inhaled oxygen concentration
     "19994-3": "fio2",  # oxygen/inspired gas setting, ventilator (a fraction, not a flow)
 }
+# Non-practitioner roles that can safely be inferred from the note type when author credentials are absent.
+# Practitioner roles (physician, np, pa) must come from author credentials so uncredentialed Progress Notes
+# never count as practitioner documentation on the Medicare evidence map.
 DOC_TYPE_ROLE = [
     (r"\b(nurs|rn)\b", "nurse"),
     (r"physical therap|\bpt\b", "pt"),
     (r"occupational therap|\bot\b", "ot"),
     (r"case manag|social work|care coord", "case_manager"),
     (r"radiolog|imaging", "radiology"),
-    (r"progress|h&p|history and physical|admission|discharge summary|ed provider|consult", "physician"),
 ]
+
+# Fallback for bare Epic encounter class numeric codes when neither standard FHIR codes nor display/type text exist.
+EPIC_CLASS_CODE = {
+    "2": "preadmission",
+    "3": "admission",
+    "4": "outpatient",
+    "13": "outpatient",
+}
 
 
 class FhirError(RuntimeError):
@@ -123,24 +133,70 @@ def map_patient(res: dict[str, Any]) -> Patient:
     )
 
 
+def _encounter_status(res: dict[str, Any]) -> str | None:
+    cls_obj = res.get("class") or {}
+    cls_code = str(cls_obj.get("code") or "").strip()
+    cls_low = cls_code.lower()
+    if cls_low in ("imp", "inpatient"):
+        return "inpatient"
+    if cls_low in ("obsenc", "observation"):
+        return "observation"
+    if cls_low in ("emer", "emergency"):
+        return "emergency"
+    if cls_low in ("amb", "outpatient"):
+        return "outpatient"
+
+    labels: list[str] = []
+    for t in res.get("type") or []:
+        if txt := _text(t):
+            labels.append(txt)
+        for c in (t or {}).get("coding", []):
+            if c.get("display"):
+                labels.append(str(c["display"]))
+    cls_display = str(cls_obj.get("display") or "").strip()
+    if cls_display:
+        labels.append(cls_display)
+
+    joined = " | ".join(labels).lower()
+    if re.search(r"\bobservation\b", joined):
+        return "observation"
+    if re.search(r"\binpatient\b", joined):
+        return "inpatient"
+    if re.search(r"\bemergency\b", joined):
+        return "emergency"
+    if re.search(r"\b(outpatient|office visit|support op|hov|ambulatory)\b", joined):
+        return "outpatient"
+    if re.search(r"\bpreadmission\b", joined):
+        return "preadmission"
+
+    if cls_display:
+        return cls_display.lower()
+    if cls_code in EPIC_CLASS_CODE:
+        return EPIC_CLASS_CODE[cls_code]
+    return cls_code or None
+
+
+def _admit_order_time(hosp: dict[str, Any]) -> datetime | None:
+    if hosp.get("admitTime"):
+        return _dt(hosp.get("admitTime"))
+    for ext in hosp.get("extension") or []:
+        if str(ext.get("url", "")).endswith("/ip-admit-datetime") and ext.get("valueDateTime"):
+            return _dt(ext.get("valueDateTime"))
+    return None
+
+
 def map_encounter(res: dict[str, Any]) -> Encounter:
-    period = res.get("period", {})
-    hosp = res.get("hospitalization", {})
-    cls = (res.get("class") or {}).get("code", "")
-    status = (
-        "inpatient"
-        if cls in ("IMP", "inpatient")
-        else ("observation" if cls in ("OBSENC", "observation") else cls or None)
-    )
+    period = res.get("period") or {}
+    hosp = res.get("hospitalization") or {}
     arrival = _dt(period.get("start"))
     if arrival is None:
         raise FhirError("Encounter has no start time")
     return Encounter(
         encounter_id=str(res.get("id")),
         arrival=arrival,
-        # Epic exposes the admission order time only in some builds; fall back to the period start.
-        admit_order_time=_dt(hosp.get("admitTime") or period.get("start")),
-        admit_status=status,
+        # Never fabricate an admission order time from arrival; leave None so timing shows as Unclear.
+        admit_order_time=_admit_order_time(hosp),
+        admit_status=_encounter_status(res),
         discharge=_dt(period.get("end")),
         service_department=_text(res.get("serviceType") or None) or None,
     )

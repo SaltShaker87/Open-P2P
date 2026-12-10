@@ -822,6 +822,16 @@ async function renderNew() {
         <strong>Epic FHIR isn't connected yet.</strong> Paste your Non-Production Client ID in
         <a href="#/settings">Settings</a> first, then come back here to pull fake patients from Epic.
       </div>`;
+  const fhirPayerField = c.dev_inputs
+    ? `<div class="field"><label for="fhir-payer">Payer override (development / sandbox only)</label>
+         <input type="text" id="fhir-payer" list="fhir-payer-list" placeholder="Leave blank for Epic coverage (e.g. Medicare)">
+         <datalist id="fhir-payer-list">
+           <option value="Medicare"></option>
+           <option value="Tufts Medicare Preferred (Medicare Advantage)"></option>
+           <option value="Harvard Pilgrim"></option>
+         </datalist>
+       </div>`
+    : "";
   app.innerHTML = `<div class="pagehead"><h1>New case</h1>
       <span class="sub">The app gathers the chart and builds the brief in the background.</span></div>
     <section class="card">
@@ -832,6 +842,7 @@ async function renderNew() {
           <div class="form-grid">
             <div class="field"><label for="pid">Patient (FHIR id or MRN)</label><input type="text" id="pid"></div>
             <div class="field"><label for="eid">Encounter id (optional)</label><input type="text" id="eid"></div>
+            ${fhirPayerField}
           </div>
           ${sandboxPicks}
           <p class="small muted" style="margin-bottom:12px">Before IT approval this reads only Epic's test environment (fhir.epic.com) with fake patients.</p>
@@ -883,7 +894,14 @@ async function renderNew() {
     e.preventDefault();
     const v = (id) => document.getElementById(id).value;
     const body = { source: mode, nurse_message: v("nurse"), free_text: v("free") };
-    if (mode === "fhir") Object.assign(body, { patient_id: v("pid"), encounter_id: v("eid") || null });
+    if (mode === "fhir") {
+      const fhirPayer = document.getElementById("fhir-payer");
+      Object.assign(body, {
+        patient_id: v("pid"),
+        encounter_id: v("eid") || null,
+        ...(fhirPayer && fhirPayer.value.trim() ? { payer: fhirPayer.value.trim() } : {}),
+      });
+    }
     if (mode === "testset") body.testset_id = v("tid");
     if (mode === "paste") {
       Object.assign(body, {

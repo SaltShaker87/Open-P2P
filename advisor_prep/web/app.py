@@ -560,10 +560,18 @@ def create_app(
             elif body.source == "fhir":
                 from advisor_prep.gather.fhir import EpicFhirGatherer, FhirError
 
+                if body.payer.strip() and not dev:
+                    raise HTTPException(403, "Manual payer override on Epic cases is for development only")
                 try:
                     bundle = EpicFhirGatherer(current_settings(), transport=fhir_transport).gather(req)
                 except FhirError as e:
                     raise HTTPException(422, str(e)) from e
+                if body.payer.strip():
+                    bundle.coverage = Coverage(
+                        payer_name=body.payer.strip(),
+                        plan_name=body.plan.strip() or bundle.coverage.plan_name,
+                        secondary_payer=bundle.coverage.secondary_payer,
+                    )
             else:
                 raise HTTPException(422, f"Unknown source {body.source}")
         except (KeyError, ValueError) as e:

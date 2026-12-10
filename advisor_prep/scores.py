@@ -2,6 +2,8 @@
 
 - NEWS2 (Royal College of Physicians, 2017), SpO2 scale 1, highest set per hospital day.
 - KDIGO 2012 acute kidney injury stage by serum creatinine, worst result per hospital day.
+- Lab threshold flags: results past published cutoffs (lactate, sodium, potassium, pH, hemoglobin level and
+  fall, lab-flagged troponin) and results the reporting lab marked critical. One row per flag, worst result.
 
 Missing inputs are never filled in. NEWS2 components are all zero or more, so with inputs missing the
 charted components give a lower bound and the score is shown as "≥ N". Every component keeps the id of
@@ -11,6 +13,7 @@ the row it came from so the packet can tag it and the advisor can open it.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
@@ -22,6 +25,8 @@ VITAL_SET_WINDOW = timedelta(minutes=60)  # rows charted within an hour before a
 MIN_NEWS2_VITALS = 3  # of RR, SpO2, SBP, HR, temp charted together; fewer gives a misleading total
 KDIGO_BASELINE_WINDOW = timedelta(days=7)
 KDIGO_RISE_WINDOW = timedelta(hours=48)
+HGB_DROP_WINDOW = timedelta(hours=48)
+HGB_DROP_G_DL = 2.0
 
 NEWS2_PARAMS = ("rr", "spo2", "o2", "sbp", "hr", "consciousness", "temp")
 NEWS2_LABELS = {
@@ -54,13 +59,30 @@ class DayScore(BaseModel):
     note: str | None = None
 
 
+class LabFlag(BaseModel):
+    """A lab result past a published cutoff (or marked critical by the lab). Numbers only, no conclusion."""
+
+    key: str  # potassium_low, lactate, hgb_drop, troponin, critical
+    day: int
+    at: datetime
+    label: str  # "Potassium 2.4 mmol/L"
+    threshold: str  # "below 2.5 mmol/L"
+    basis: str  # where the cutoff comes from
+    components: list[ScoreComponent] = Field(default_factory=list)
+    note: str | None = None
+
+
 class Scores(BaseModel):
     news2: list[DayScore] = Field(default_factory=list)
     kdigo: list[DayScore] = Field(default_factory=list)
+    flags: list[LabFlag] = Field(default_factory=list)
+    flags_not_drawn: list[str] = Field(default_factory=list)  # checked analytes with no result in the record
     notes: list[str] = Field(default_factory=list)
 
     def obs_ids(self) -> set[str]:
-        return {c.obs_id for s in self.news2 + self.kdigo for c in s.components if c.obs_id}
+        comps = [c for s in self.news2 + self.kdigo for c in s.components]
+        comps += [c for f in self.flags for c in f.components]
+        return {c.obs_id for c in comps if c.obs_id}
 
 
 def _num(v: str) -> float | None:
@@ -292,13 +314,267 @@ def kdigo_by_day(bundle: ChartBundle) -> tuple[list[DayScore], list[str]]:
     return [best[d] for d in sorted(best)], notes
 
 
+# ------------------------------------------------------------------ lab threshold flags
+
+NON_BLOOD = re.compile(r"urine|\bur\b|csf|pleural|fluid|stool|fecal|ascit|peritoneal|synovial|gastric|sweat")
+
+
+@dataclass(frozen=True)
+class _Analyte:
+    label: str  # shown in "not in the record"
+    unit: str  # canonical unit
+    name_re: re.Pattern[str]
+    exclude_re: re.Pattern[str] | None = None
+
+
+ANALYTES = {
+    "lactate": _Analyte("lactate", "mmol/L", re.compile(r"\blact(ate|ic)"), re.compile(r"dehydrogenase|\bld")),
+    "sodium": _Analyte("sodium", "mmol/L", re.compile(r"\bsodium\b|^na\b"), re.compile(r"fraction|excret")),
+    "potassium": _Analyte("potassium", "mmol/L", re.compile(r"\bpotassium\b|^k\b"), re.compile(r"fraction|excret")),
+    "ph": _Analyte("blood pH", "", re.compile(r"(?<![a-z])ph(?![a-z])")),
+    "hgb": _Analyte(
+        "hemoglobin",
+        "g/dL",
+        re.compile(r"\bh(a)?emoglobin\b|^hgb\b|^hb\b"),
+        re.compile(r"a1c|glyc|carboxy|met|mean|corpuscular|\bfree\b|\bmch"),
+    ),
+    "troponin": _Analyte("troponin", "", re.compile(r"troponin|\bhs-?tn|\btn[it]\b")),
+}
+
+
+@dataclass(frozen=True)
+class _Rule:
+    family: str  # one row per family; the highest tier reached is shown
+    analyte: str
+    direction: str  # high / low
+    cut: float
+    inclusive: bool
+    threshold: str
+    basis: str
+
+    def hit(self, v: float) -> bool:
+        if self.direction == "high":
+            return v >= self.cut if self.inclusive else v > self.cut
+        return v <= self.cut if self.inclusive else v < self.cut
+
+
+# Highest tier first within a family.
+RULES = [
+    _Rule(
+        "lactate", "lactate", "high", 4.0, True, "4 mmol/L or more",
+        "CMS SEP-1 measure: lactate 4 mmol/L or more calls for 30 mL/kg crystalloid",
+    ),
+    _Rule(
+        "lactate", "lactate", "high", 2.0, False, "above 2 mmol/L",
+        "Sepsis-3 (2016) and CMS SEP-1: lactate above 2 mmol/L is elevated and SEP-1 requires a repeat",
+    ),
+    _Rule(
+        "sodium_low", "sodium", "low", 125.0, False, "below 125 mmol/L",
+        "European hyponatraemia guideline (Spasovski 2014): below 125 mmol/L is profound hyponatraemia",
+    ),
+    _Rule(
+        "potassium_low", "potassium", "low", 2.5, False, "below 2.5 mmol/L",
+        "Kardalas et al. 2018 (Endocrine Connections) review: below 2.5 mmol/L is severe hypokalemia",
+    ),
+    _Rule(
+        "potassium_high", "potassium", "high", 6.5, True, "6.5 mmol/L or more",
+        "UK Kidney Association 2020: 6.5 mmol/L or more is severe hyperkalaemia",
+    ),
+    _Rule(
+        "potassium_high", "potassium", "high", 6.0, True, "6.0 mmol/L or more",
+        "UK Kidney Association 2020: 6.0-6.4 mmol/L is moderate hyperkalaemia",
+    ),
+    _Rule(
+        "ph_low", "ph", "low", 7.35, False, "below 7.35",
+        "Below the normal blood pH range of 7.35-7.45 (acidemia)",
+    ),
+    _Rule(
+        "hgb_low", "hgb", "low", 7.0, False, "below 7 g/dL",
+        "AABB 2023 guideline: restrictive red cell transfusion threshold of 7 g/dL for most hospitalized adults",
+    ),
+]  # fmt: skip
+
+CRITICAL_FLAGS = {"HH", "LL", "CRITICAL", "CRIT"}
+
+
+def _tier(tiers: list[_Rule], v: float) -> int | None:
+    return next((i for i, r in enumerate(tiers) if r.hit(v)), None)
+
+
+def _analyte(o: Observation) -> str | None:
+    if o.kind != "lab":
+        return None
+    n = o.name.lower()
+    if NON_BLOOD.search(n):
+        return None
+    for key, a in ANALYTES.items():
+        if a.name_re.search(n) and not (a.exclude_re and a.exclude_re.search(n)):
+            return key
+    return None
+
+
+def _canonical(key: str, o: Observation) -> float | None:
+    v = _num(o.value)
+    if v is None:
+        return None
+    unit = (o.unit or "").lower().replace(" ", "")
+    if key == "lactate" and "mg/dl" in unit:
+        return round(v / 9.01, 1)
+    if key == "hgb" and (unit == "g/l" or ("dl" not in unit and v > 30)):
+        return round(v / 10, 1)
+    if key == "ph" and not 6.5 <= v <= 8.0:
+        return None
+    return v
+
+
+def _shown(key: str, v: float) -> str:
+    unit = ANALYTES[key].unit
+    return f"{_fmt(v)} {unit}".strip()
+
+
+def _comp(name: str, o: Observation, value: str) -> ScoreComponent:
+    return ScoreComponent(name=name, value=value, obs_id=o.obs_id)
+
+
+def lab_flags(bundle: ChartBundle) -> tuple[list[LabFlag], list[str]]:
+    arrival = bundle.encounter.arrival
+    by_key: dict[str, list[tuple[Observation, float]]] = {k: [] for k in ANALYTES}
+    for o in sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id)):
+        key = _analyte(o)
+        if key and (v := _canonical(key, o)) is not None:
+            by_key[key].append((o, v))
+
+    def day(o: Observation) -> int:
+        return max(1, hospital_day(o.datetime, arrival))
+
+    flags: list[LabFlag] = []
+    for family in dict.fromkeys(r.family for r in RULES):
+        tiers = [r for r in RULES if r.family == family]
+        key = tiers[0].analyte
+        rows = by_key[key]
+        hits = [(o, v, t) for o, v in rows if (t := _tier(tiers, v)) is not None]
+        if not hits:
+            continue
+        low = tiers[0].direction == "low"
+        worst = min(hits, key=lambda h: (h[2], h[1] if low else -h[1]))
+        o, v, tier = worst
+        rule = tiers[tier]
+        name = o.name
+        comps = [_comp(name, o, _shown(key, v))]
+        last_o, last_v = rows[-1]
+        days = sorted({day(h[0]) for h in hits})
+        span = f"Day {days[0]}" if len(days) == 1 else f"Days {days[0]}-{days[-1]}"
+        note = f"{len(hits)} of {len(rows)} results past the cutoff, {span}"
+        if last_o.obs_id != o.obs_id:
+            comps.append(_comp(f"Latest {name}", last_o, _shown(key, last_v)))
+            note += f"; latest {_shown(key, last_v)} on Day {day(last_o)}"
+        flags.append(
+            LabFlag(
+                key=family,
+                day=day(o),
+                at=o.datetime,
+                label=f"{name} {_shown(key, v)}",
+                threshold=rule.threshold,
+                basis=rule.basis,
+                components=comps,
+                note=note,
+            )
+        )
+
+    # Hemoglobin fall: largest drop from the highest result in the prior 48 hours.
+    hgb = by_key["hgb"]
+    best_drop: tuple[float, Observation, float, Observation, float] | None = None
+    for i, (o, v) in enumerate(hgb):
+        prior = [r for r in hgb[:i] if o.datetime - r[0].datetime <= HGB_DROP_WINDOW]
+        if not prior:
+            continue
+        hi_o, hi_v = max(prior, key=lambda r: r[1])
+        drop = round(hi_v - v, 2)
+        if drop >= HGB_DROP_G_DL and (best_drop is None or drop > best_drop[0]):
+            best_drop = (drop, o, v, hi_o, hi_v)
+    if best_drop:
+        drop, o, v, hi_o, hi_v = best_drop
+        flags.append(
+            LabFlag(
+                key="hgb_drop",
+                day=day(o),
+                at=o.datetime,
+                label=f"{o.name} {_shown('hgb', v)}",
+                threshold="fall of 2 g/dL or more within 48 h",
+                basis="ISTH major bleeding definition includes a hemoglobin fall of 2 g/dL or more",
+                components=[_comp(o.name, o, _shown("hgb", v)), _comp(f"Prior {hi_o.name}", hi_o, _shown("hgb", hi_v))],
+                note=f"down {_fmt(drop)} g/dL from {_shown('hgb', hi_v)} on Day {day(hi_o)}",
+            )
+        )
+
+    # Troponin: no universal cutoff across assays, so only results the lab itself flagged as high.
+    trop = by_key["troponin"]
+    high = [(o, v) for o, v in trop if (o.flag or "").upper() in {"H", "HH", "CRITICAL", "CRIT", "A"}]
+    if high:
+        peak_o, peak_v = max(high, key=lambda r: r[1])
+        first_o, first_v = trop[0]
+        unit = f" {peak_o.unit}" if peak_o.unit else ""
+        comps = [_comp(peak_o.name, peak_o, f"{peak_o.value}{unit}")]
+        note = f"{len(high)} of {len(trop)} results flagged high"
+        if first_o.obs_id != peak_o.obs_id and (first_o.unit or "") == (peak_o.unit or ""):
+            comps.append(_comp(f"First {first_o.name}", first_o, f"{first_o.value}{unit}"))
+            change = "rose" if peak_v > first_v else "changed"
+            note += f"; {change} from {first_o.value} (Day {day(first_o)}) to {peak_o.value} (Day {day(peak_o)})"
+        flags.append(
+            LabFlag(
+                key="troponin",
+                day=day(peak_o),
+                at=peak_o.datetime,
+                label=f"{peak_o.name} {peak_o.value}{unit}",
+                threshold=f"flagged high by the lab ({peak_o.flag})",
+                basis="Fourth Universal Definition of MI (2018): troponin above the assay's 99th percentile "
+                "upper reference limit indicates myocardial injury",
+                components=comps,
+                note=note,
+            )
+        )
+
+    # Results the reporting lab marked critical that no rule above already shows.
+    shown_ids = {c.obs_id for f in flags for c in f.components}
+    crit: dict[str, list[Observation]] = {}
+    for o in sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id)):
+        if o.kind == "lab" and (o.flag or "").upper() in CRITICAL_FLAGS:
+            if o.obs_id in shown_ids:
+                f = next(f for f in flags if any(c.obs_id == o.obs_id for c in f.components))
+                if "marked critical" not in (f.note or ""):
+                    f.note = f"{f.note}; marked critical by the lab" if f.note else "marked critical by the lab"
+                continue
+            crit.setdefault(o.name.lower(), []).append(o)
+    for rows in crit.values():
+        o = rows[0]
+        unit = f" {o.unit}" if o.unit else ""
+        flags.append(
+            LabFlag(
+                key="critical",
+                day=day(o),
+                at=o.datetime,
+                label=f"{o.name} {o.value}{unit}",
+                threshold=f"marked critical by the lab ({o.flag})",
+                basis="The reporting lab's own critical-value flag",
+                components=[_comp(o.name, o, f"{o.value}{unit}")],
+                note=f"{len(rows)} critical results" if len(rows) > 1 else None,
+            )
+        )
+
+    order = {r.family: i for i, r in enumerate(RULES)} | {"hgb_drop": 90, "troponin": 91, "critical": 99}
+    flags.sort(key=lambda f: (f.day, f.at, order.get(f.key, 99)))
+    not_drawn = [a.label for k, a in ANALYTES.items() if not by_key[k]]
+    return flags, not_drawn
+
+
 def compute_scores(bundle: ChartBundle) -> Scores:
     news2 = news2_by_day(bundle)
     kdigo, notes = kdigo_by_day(bundle)
+    flags, not_drawn = lab_flags(bundle)
     if not news2 and any(o.kind in ("rr", "spo2", "sbp", "hr", "temp") for o in bundle.observations):
         notes.insert(0, f"NEWS2 not calculated: no time with at least {MIN_NEWS2_VITALS} vital signs charted together.")
     if news2 and not any(c.points is not None for s in news2 for c in s.components if c.name == "Consciousness"):
         notes.insert(
             0, "NEWS2: consciousness level (ACVPU) is not charted in the gathered data, so totals are lower bounds."
         )
-    return Scores(news2=news2, kdigo=kdigo, notes=notes)
+    return Scores(news2=news2, kdigo=kdigo, flags=flags, flags_not_drawn=not_drawn, notes=notes)

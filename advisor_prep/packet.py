@@ -619,6 +619,18 @@ def _scores_section(scores: Scores, b: _Builder) -> str:
             lines.append(f"- Day {s.day} {s.at:%m/%d %H:%M}: {s.label}{note} — {comps}")
     else:
         lines.append("KDIGO AKI stage: fewer than two creatinine results, not calculated.")
+    lines.append(
+        "LAB THRESHOLD FLAGS: results past a published cutoff, or marked critical by the lab. One line per flag, "
+        "worst result first; the cutoff and its source follow the value."
+    )
+    for f in scores.flags:
+        note = f" ({f.note})" if f.note else ""
+        comps = " · ".join(comp_text(c) for c in f.components)
+        lines.append(f"- Day {f.day} {f.at:%m/%d %H:%M}: {f.label}, {f.threshold}{note}. Basis: {f.basis} — {comps}")
+    if not scores.flags:
+        lines.append("- None of the checked results crossed a listed cutoff and none were marked critical.")
+    if scores.flags_not_drawn:
+        lines.append(f"- Not in the gathered record (cannot be called normal): {', '.join(scores.flags_not_drawn)}.")
     lines.extend(f"Note: {n}" for n in scores.notes)
     return "\n".join(lines)
 

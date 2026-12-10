@@ -370,16 +370,37 @@ function scoreCell(sc) {
     <div class="small muted score-comps">${esc(comps)}</div></td>`;
 }
 
+function flagsHtml(sc) {
+  const flags = sc.flags || [];
+  const notDrawn = sc.flags_not_drawn || [];
+  const rows = flags
+    .map(
+      (f) => `<tr data-testid="lab-flag"><th>Day ${f.day}</th>
+        <td><strong>${esc(f.label)}</strong> <span class="muted small">${esc(fmtTime(f.at).slice(11))}</span>
+          ${f.note ? `<div class="small">${esc(f.note)}</div>` : ""}</td>
+        <td>${esc(f.threshold)}<div class="small muted">${esc(f.basis)}</div></td></tr>`,
+    )
+    .join("");
+  const table = rows
+    ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>Result</th><th>Cutoff and source</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p class="small">None of the checked results crossed a listed cutoff, and none were marked critical by the lab.</p>`;
+  const missing = notDrawn.length
+    ? `<p class="small muted">Not in the gathered record (so not shown as normal): ${esc(notDrawn.join(", "))}.</p>`
+    : "";
+  return `<h3 class="scores-sub">Lab threshold flags</h3>${table}${missing}`;
+}
+
 function scoresHtml(sc) {
-  if (!sc || (!sc.news2.length && !sc.kdigo.length && !sc.notes.length)) return "";
+  if (!sc || (!sc.news2.length && !sc.kdigo.length && !sc.notes.length && !(sc.flags || []).length)) return "";
   const days = [...new Set([...sc.news2, ...sc.kdigo].map((x) => x.day))].sort((a, b) => a - b);
   const rows = days
     .map((d) => `<tr><th>Day ${d}</th>${scoreCell(sc.news2.find((x) => x.day === d))}${scoreCell(sc.kdigo.find((x) => x.day === d))}</tr>`)
     .join("");
-  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Physiologic scores by day</h2>
-    <p class="small muted" style="margin-bottom:8px">Calculated by code from charted rows. NEWS2 (RCP 2017, SpO2 scale 1): highest set each day; “≥” means some inputs were not charted. KDIGO AKI: creatinine criteria only, compared with earlier in-stay results.</p>
+  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Physiologic scores and lab flags</h2>
+    <p class="small muted" style="margin-bottom:8px">Calculated by code from charted rows. NEWS2 (RCP 2017, SpO2 scale 1): highest set each day; “≥” means some inputs were not charted. KDIGO AKI: creatinine criteria only, compared with earlier in-stay results. Lab flags: worst result past each published cutoff.</p>
     ${rows ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>NEWS2</th><th>AKI (KDIGO)</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
     ${sc.notes.length ? `<ul class="small scores-notes">${sc.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${flagsHtml(sc)}
   </section>`;
 }
 

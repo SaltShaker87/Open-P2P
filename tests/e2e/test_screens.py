@@ -225,6 +225,20 @@ def test_physiologic_scores_card(page: Page) -> None:
     assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
 
 
+def test_lab_threshold_flags_on_scores_card(page: Page) -> None:
+    create_testset_case(page, "c07")
+    card = page.locator("[data-testid=scores-card]")
+    flag = card.locator("[data-testid=lab-flag]")
+    expect(flag).to_have_count(1)
+    expect(flag).to_contain_text("Potassium 2.4 mmol/L")
+    expect(flag).to_contain_text("below 2.5 mmol/L")
+    expect(flag).to_contain_text("latest 3.4 mmol/L on Day 3")
+    expect(card).to_contain_text("Not in the gathered record (so not shown as normal): lactate, sodium")
+    card.screenshot(path="test-results/screens/16_lab_flags.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})

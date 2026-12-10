@@ -1,0 +1,126 @@
+# Clinical scores for level-of-care review
+
+Reference list of published, non-proprietary scores that can support or challenge an inpatient
+level-of-care (IPLOC) determination, with the build order agreed for Advisor Prep.
+
+## Ground rules
+
+- **Almost no score was validated to separate inpatient from observation.** Most were validated for
+  hospital vs. home, or for risk of death or deterioration. Use them to:
+  - answer "could have been managed as an outpatient" (hospital vs. home scores);
+  - support **risk of an adverse event**, one of the factors in the admission decision (MBPM Ch. 1 §10);
+  - stay honest: a middling result (HEART 4–6, PSI class III) can point toward observation. Show
+    results neutrally, whichever way they point.
+- Scores are calculated **by code**, never by the AI. The AI may quote them and cite their component
+  tags, but never recalculates or computes another score.
+- Missing inputs are shown as missing and never filled in. Where every component is zero or more,
+  an incomplete total is shown as a lower bound ("≥ N").
+- Condition scores show only when a physician documented the diagnosis.
+- Every component keeps the id of the row it came from, so the packet can tag it and the advisor can
+  open the source.
+- Never include InterQual or MCG content. Never say criteria are "met" or "not met".
+
+"Inputs" below: **structured** = labs, vitals or MAR; **+ notes** = also needs a few facts from notes;
+**notes** = mostly notes or clinical judgment.
+
+## Across conditions
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit | Status |
+|---|---|---|---|---|---|
+| NEWS2 (RCP 2017) | Deterioration and death | ≥5 medium, ≥7 high | Structured (consciousness not yet mapped) | High | **Built** |
+| KDIGO AKI (creatinine) | AKI stage | Stage 1–3 | Structured | High | **Built** |
+| Lab threshold flags | — | See table below | Structured | High | **Built** |
+| SOFA (Sepsis-3) | Organ dysfunction and death | Rise of ≥2 | Structured; GCS from notes | High: sepsis clinical-validation denials | Next |
+| qSOFA | Death in suspected infection | ≥2 | Structured + mental status | Low: SSC 2021 advises against using it alone | — |
+| SIRS | Inflammatory response | ≥2 | Structured | Low: sensitive, not specific | — |
+
+### Lab threshold flags (built)
+
+| Flag | Cutoff | Source |
+|---|---|---|
+| Lactate | >2 mmol/L; ≥4 mmol/L | Sepsis-3 (2016); CMS SEP-1 |
+| Sodium low | <125 mmol/L | European hyponatraemia guideline (Spasovski 2014) |
+| Potassium low | <2.5 mmol/L | Kardalas et al. 2018 review |
+| Potassium high | ≥6.0 moderate; ≥6.5 severe | UK Kidney Association 2020 |
+| pH low | <7.35 | Normal range 7.35–7.45 |
+| Hemoglobin low | <7 g/dL | AABB 2023 transfusion guideline |
+| Hemoglobin fall | ≥2 g/dL within 48 h | ISTH major bleeding definition |
+| Troponin | Flagged high by the lab only (no cross-assay cutoff) | Fourth Universal Definition of MI (2018) |
+| Lab critical value | HH / LL / critical flag from the lab | Reporting lab |
+
+One row per flag with the worst result, how many results crossed, and the latest result. Checked
+analytes with no result in the record are listed as "not in the gathered record" so the AI cannot call
+them normal.
+
+## Pneumonia
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| PSI / PORT | 30-day death; site of care | Class IV–V hospital; III brief stay | Structured + notes (comorbidities, nursing home, effusion) | High: IDSA/ATS 2019 prefers it |
+| CURB-65 | 30-day death | 0–1 home, 2 hospital, ≥3 severe | Structured + confusion | High |
+| IDSA/ATS severe CAP | ICU need | 1 major or ≥3 minor | Mostly structured | Medium |
+
+## Heart failure
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| ADHERE tree | In-hospital death | BUN ≥43, SBP <115, Cr ≥2.75 | Structured | High |
+| EHMRG | 7-day death (ED disposition) | Risk groups | Mostly structured | Medium–High |
+| Ottawa HF Risk Scale | Serious adverse events | ≥1–2 | Structured + walk test | Medium |
+| GWTG-HF | In-hospital death | Continuous | Structured + COPD history | Medium |
+
+## COPD
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| BAP-65 | Death and ventilation | Class by count + age | Structured + mental status | High |
+| DECAF | In-hospital death; early discharge | 0–1 low, ≥3 high | Structured + dyspnea scale, consolidation | Medium |
+| GOLD hospitalization indications | — (checklist) | Any one | Notes | Medium |
+
+## GI bleeding
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| Glasgow-Blatchford | Need for intervention | 0–1 outpatient (ACG 2021) | Structured + notes | High |
+| AIMS65 | In-hospital death | ≥2 | Structured + mental status | Medium |
+| Oakland (lower GI) | Safe discharge | ≤8 discharge (BSG 2019) | Mostly structured | Medium–High |
+
+## Chest pain, PE, syncope
+
+| Score | Validated for | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| HEART | 6-week major cardiac events | 0–3 home, 4–6 observation, ≥7 intervention | Structured + notes | Medium: usually supports observation |
+| sPESI / Hestia | 30-day death; outpatient PE | sPESI 0 or Hestia negative → home (ESC 2019) | Vitals + notes | High for PE |
+| Canadian Syncope Risk Score | 30-day serious adverse events | Risk tiers | Structured + notes | Medium |
+
+## Other conditions
+
+| Score | Condition | Cutoff that matters | Inputs | Fit |
+|---|---|---|---|---|
+| DKA severity (ADA 2024 consensus) | DKA | Severity by pH, bicarbonate, mental status | Structured | High |
+| BISAP | Pancreatitis | ≥3 | Structured + notes | High |
+| Modified Marshall | Pancreatitis | Organ failure >48 h = severe (Revised Atlanta) | Structured | Medium–High |
+| PAWSS | Alcohol withdrawal | ≥4 | Notes | Medium–High |
+| CIWA-Ar (read, not calculated) | Alcohol withdrawal | >15–20 | Nursing flowsheet | High if Epic exposes it |
+| Eron / IDSA SSTI | Cellulitis | Class III–IV; SIRS; failed oral therapy | Notes | Medium |
+| 4AT / CAM | Delirium | Positive | Nursing charting | Medium |
+| AM-PAC 6-Clicks | Function | Low raw score | PT/OT charting | Disposition only |
+
+## Left out
+
+- Readmission scores (LACE, HOSPITAL): about the future, not current need.
+- Diagnostic scores (Wells, PERC, CHA₂DS₂-VASc, LRINEC): "does the patient have X", not "where to treat".
+- MELD, Child-Pugh: long-term prognosis.
+- Ranson: superseded by BISAP and Marshall.
+- No validated admission score exists for AF with fast ventricular rate, UTI/pyelonephritis, or
+  dehydration. For those, only lab flags and NEWS2/SOFA apply.
+
+## Build order
+
+1. ~~Lab threshold flags~~ (done)
+2. SOFA
+3. CURB-65 + PSI
+4. Glasgow-Blatchford (+ Oakland)
+5. ADHERE + BAP-65
+6. DKA severity, BISAP / Marshall
+7. HEART, sPESI/Hestia, Canadian Syncope, PAWSS

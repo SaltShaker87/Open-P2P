@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +50,7 @@ class ScoreComponent(BaseModel):
     points: int | None = None  # None = input not charted
     obs_id: str | None = None
     admin_id: str | None = None  # MAR row, for vasopressor components
+    doc_id: str | None = None  # note, for findings only notes give (confusion, comorbidities)
     at_least: bool = False  # points are a lower bound (e.g. vasopressor running, dose not in mcg/kg/min)
 
 
@@ -83,11 +85,15 @@ class Scores(BaseModel):
     sofa: list[DayScore] = Field(default_factory=list)
     flags: list[LabFlag] = Field(default_factory=list)
     flags_not_drawn: list[str] = Field(default_factory=list)  # checked analytes with no result in the record
+    # Condition scores (CURB-65, PSI, ...): advisor_prep.condition_scores.ConditionScore, kept as dicts here
+    # to avoid a circular import. Only present when a physician documented the diagnosis.
+    condition: list[dict[str, Any]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
     def obs_ids(self) -> set[str]:
         comps = [c for s in self.news2 + self.kdigo + self.sofa for c in s.components]
         comps += [c for f in self.flags for c in f.components]
+        comps += [ScoreComponent(**c) for cs in self.condition for c in cs.get("components", [])]
         return {c.obs_id for c in comps if c.obs_id}
 
 
@@ -831,7 +837,9 @@ def lab_flags(bundle: ChartBundle) -> tuple[list[LabFlag], list[str]]:
     return flags, not_drawn
 
 
-def compute_scores(bundle: ChartBundle) -> Scores:
+def compute_scores(bundle: ChartBundle, physician_dx: set[str] | None = None) -> Scores:
+    from advisor_prep.condition_scores import condition_scores
+
     news2 = news2_by_day(bundle)
     kdigo, notes = kdigo_by_day(bundle)
     flags, not_drawn = lab_flags(bundle)
@@ -843,4 +851,7 @@ def compute_scores(bundle: ChartBundle) -> Scores:
         notes.insert(
             0, "NEWS2: consciousness level (ACVPU) is not charted in the gathered data, so totals are lower bounds."
         )
-    return Scores(news2=news2, kdigo=kdigo, sofa=sofa, flags=flags, flags_not_drawn=not_drawn, notes=notes)
+    condition = [c.model_dump() for c in condition_scores(bundle, physician_dx)]
+    return Scores(
+        news2=news2, kdigo=kdigo, sofa=sofa, condition=condition, flags=flags, flags_not_drawn=not_drawn, notes=notes
+    )

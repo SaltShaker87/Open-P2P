@@ -252,6 +252,21 @@ def test_sofa_column_on_septic_shock_case(page: Page) -> None:
     assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
 
 
+def test_pneumonia_condition_scores(page: Page) -> None:
+    create_testset_case(page, "c03")
+    card = page.locator("[data-testid=scores-card]")
+    scores = card.locator("[data-testid=condition-score]")
+    expect(scores).to_have_count(2)
+    expect(card).to_contain_text("Shown because a physician documented pneumonia")
+    expect(scores.nth(0)).to_contain_text("CURB-65 ≥ 1")
+    expect(scores.nth(1)).to_contain_text("PSI ≥ 84")
+    expect(scores.nth(1)).to_contain_text("class III or higher")
+    expect(scores.nth(1)).to_contain_text("Unknown, not counted as normal: Nursing home resident")
+    card.screenshot(path="test-results/screens/18_pneumonia_scores.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})

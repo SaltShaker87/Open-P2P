@@ -74,9 +74,27 @@ them normal.
 
 | Score | Validated for | Cutoff that matters | Inputs | Fit |
 |---|---|---|---|---|
-| PSI / PORT | 30-day death; site of care | Class IV–V hospital; III brief stay | Structured + notes (comorbidities, nursing home, effusion) | High: IDSA/ATS 2019 prefers it |
-| CURB-65 | 30-day death | 0–1 home, 2 hospital, ≥3 severe | Structured + confusion | High |
+| PSI / PORT | 30-day death; site of care | Class IV–V hospital; III brief stay | Structured + notes (comorbidities, nursing home, effusion) | High: IDSA/ATS 2019 prefers it. **Built** |
+| CURB-65 | 30-day death | 0–1 home, 2 hospital, ≥3 severe | Structured + confusion | High. **Built** |
 | IDSA/ATS severe CAP | ICU need | 1 major or ≥3 minor | Mostly structured | Medium |
+
+### CURB-65 and PSI (built)
+
+- Shown only when a physician documented pneumonia (the same negation-checked diagnosis list the brief uses).
+- Worst values in the first 24 hours after arrival (from 1 hour before, for triage labs). The pleural
+  effusion search covers notes from the first 48 hours.
+- **Confusion / altered mental status:** an ACVPU row other than Alert, or a non-negated mention
+  (confused, disoriented, altered mental status, delirium, encephalopathy...) in a physician or nursing
+  note from the first 24 hours. ACVPU Alert or "alert and oriented x3" counts as documented absence.
+  Otherwise it is unknown.
+- **Comorbidities and nursing-home residence:** non-negated mentions in physician notes, quoted and
+  cited. "Not found" is unknown, never absent, so PSI is usually a lower bound ("PSI ≥ N, class III or
+  higher"). Neoplastic disease counts only if active or diagnosed within a year: the quote is shown so
+  the advisor can verify.
+- **PSI class I** is never assigned: it needs confirmed absence of comorbidities. 70 or fewer points
+  shows as class II.
+- Units: urea mmol/L is converted to BUN (×2.8); glucose mmol/L ×18; hematocrit as a fraction ×100.
+  PSI pH must not be venous; PaO2 must be arterial, else SpO2 < 90% is used.
 
 ## Heart failure
 
@@ -137,7 +155,7 @@ them normal.
 
 1. ~~Lab threshold flags~~ (done)
 2. ~~SOFA~~ (done; test case c21 septic shock)
-3. CURB-65 + PSI
+3. ~~CURB-65 + PSI~~ (done)
 4. Glasgow-Blatchford (+ Oakland)
 5. ADHERE + BAP-65
 6. DKA severity, BISAP / Marshall

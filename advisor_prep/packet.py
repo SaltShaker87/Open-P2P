@@ -590,14 +590,16 @@ def tag_source_text(info: TagInfo, bundle: ChartBundle) -> str:
 def _scores_section(scores: Scores, b: _Builder) -> str:
     lines = ["=== CLINICAL SCORES (CALCULATED BY CODE FROM THE TAGGED ROWS; DO NOT RECALCULATE) ==="]
 
-    def comp_text(c: ScoreComponent) -> str:
+    def comp_text(c: ScoreComponent, sep: str = " ") -> str:
         tag = ""
         if c.obs_id and c.obs_id in b.obs_tag:
             tag = f" {b.use(b.obs_tag[c.obs_id])}"
         elif c.admin_id and c.admin_id in b.admin_tag:
             tag = f" {b.use(b.admin_tag[c.admin_id])}"
+        elif c.doc_id and c.doc_id in b.doc_tag:
+            tag = f" {b.use(b.doc_tag[c.doc_id])}"
         pts = f" ({'≥ ' if c.at_least else ''}{c.points})" if c.points is not None else ""
-        return f"{c.name} {c.value}{pts}{tag}"
+        return f"{c.name}{sep}{c.value}{pts}{tag}"
 
     if scores.news2:
         lines.append(
@@ -636,6 +638,20 @@ def _scores_section(scores: Scores, b: _Builder) -> str:
             lines.append(f"- Day {s.day}: {s.label}{note} — {comps}")
     else:
         lines.append("SOFA: not calculated (no day with at least 3 of the 6 organ systems charted).")
+    for cs in scores.condition:
+        comps = [ScoreComponent(**c) for c in cs["components"]]
+        dx_tag = f" {b.use(b.doc_tag[cs['dx_doc_id']])}" if cs.get("dx_doc_id") in b.doc_tag else ""
+        band = f" | {cs['band']}" if cs.get("band") else ""
+        lines.append(
+            f"{cs['name']} (shown because a physician documented {cs['condition']}{dx_tag}; {cs['window']}): "
+            f"{cs['label']}{band}. Basis: {cs['basis']}"
+        )
+        lines.append("  Scored: " + " · ".join(comp_text(c, ": ") for c in comps if c.points is not None))
+        missing = [f"{c.name} ({c.value})" for c in comps if c.points is None]
+        if missing:
+            lines.append("  Not charted or not found (counted as unknown, not as normal): " + "; ".join(missing))
+        if cs.get("note"):
+            lines.append(f"  Note: {cs['note']}")
     lines.append(
         "LAB THRESHOLD FLAGS: results past a published cutoff, or marked critical by the lab. One line per flag, "
         "worst result first; the cutoff and its source follow the value."

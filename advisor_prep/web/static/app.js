@@ -390,18 +390,43 @@ function flagsHtml(sc) {
   return `<h3 class="scores-sub">Lab threshold flags</h3>${table}${missing}`;
 }
 
+function conditionScoresHtml(sc) {
+  const list = sc.condition || [];
+  if (!list.length) return "";
+  const pts = (c) => (c.points === null || c.points === undefined ? "" : ` (${c.at_least ? "≥ " : ""}${c.points})`);
+  const blocks = list
+    .map((cs) => {
+      const scored = cs.components.filter((c) => c.points !== null && c.points !== undefined);
+      const missing = cs.components.filter((c) => c.points === null || c.points === undefined);
+      return `<div class="cond-score" data-testid="condition-score">
+        <div><strong>${esc(cs.label)}</strong>${cs.band ? ` <span class="small">· ${esc(cs.band)}</span>` : ""}</div>
+        <div class="small muted">${esc(cs.basis)}</div>
+        <ul class="small cond-comps">${scored.map((c) => `<li>${esc(c.name)}: ${esc(c.value)}${esc(pts(c))}</li>`).join("")}</ul>
+        ${missing.length ? `<div class="small muted">Unknown, not counted as normal: ${esc(missing.map((c) => c.name).join(", "))}.</div>` : ""}
+        ${cs.note ? `<div class="small muted">${esc(cs.note)}</div>` : ""}
+      </div>`;
+    })
+    .join("");
+  const first = list[0];
+  const dx = first.dx_quote ? ` Diagnosis documented: “${esc(first.dx_quote)}”` : "";
+  return `<h3 class="scores-sub">${esc(first.condition.charAt(0).toUpperCase() + first.condition.slice(1))} scores</h3>
+    <p class="small muted">Shown because a physician documented ${esc(first.condition)}; ${esc(first.window)}.${dx}</p>${blocks}`;
+}
+
 function scoresHtml(sc) {
   const sofa = sc ? sc.sofa || [] : [];
-  if (!sc || (!sc.news2.length && !sc.kdigo.length && !sofa.length && !sc.notes.length && !(sc.flags || []).length)) return "";
+  const hasAny = sc && (sc.news2.length || sc.kdigo.length || sofa.length || sc.notes.length || (sc.flags || []).length || (sc.condition || []).length);
+  if (!hasAny) return "";
   const days = [...new Set([...sc.news2, ...sc.kdigo, ...sofa].map((x) => x.day))].sort((a, b) => a - b);
   const cell = (list, d) => scoreCell(list.find((x) => x.day === d));
   const rows = days
     .map((d) => `<tr><th>Day ${d}</th>${cell(sc.news2, d)}${sofa.length ? cell(sofa, d) : ""}${cell(sc.kdigo, d)}</tr>`)
     .join("");
-  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Physiologic scores and lab flags</h2>
+  return `<section class="card" data-testid="scores-card"><h2 style="margin-bottom:4px">Clinical scores and lab flags</h2>
     <p class="small muted" style="margin-bottom:8px">Calculated by code from charted rows. NEWS2 (RCP 2017, SpO2 scale 1): highest set each day; “≥” means some inputs were not charted. SOFA (Sepsis-3 organ dysfunction score): worst value of each organ system each day; renal uses creatinine only. KDIGO AKI: creatinine criteria only, compared with earlier in-stay results. Lab flags: worst result past each published cutoff.</p>
     ${rows ? `<div class="table-wrap"><table class="scores-table"><thead><tr><th>Day</th><th>NEWS2</th>${sofa.length ? "<th>SOFA</th>" : ""}<th>AKI (KDIGO)</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
     ${sc.notes.length ? `<ul class="small scores-notes">${sc.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${conditionScoresHtml(sc)}
     ${flagsHtml(sc)}
   </section>`;
 }

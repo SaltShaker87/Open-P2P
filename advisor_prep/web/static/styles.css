@@ -518,6 +518,8 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
 .scores-table thead th { border-top: 0; font-size: 12px; color: var(--muted); }
 .scores-table tbody th { white-space: nowrap; }
 .score-comps { margin-top: 2px; }
+.cond-score { padding: 8px 0; border-top: 1px solid var(--line); }
+.cond-comps { margin: 4px 0; padding-left: 18px; }
 .scores-sub { font-size: 15px; margin: 14px 0 6px; }
 .scores-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .ai-flags {

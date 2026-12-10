@@ -1,0 +1,138 @@
+id: c21
+title: Septic shock from a urinary source, norepinephrine days 1-2, IV antibiotics day 3 (UnitedHealthcare continued stay)
+nurse_message: |
+  UHC approved 2/10-2/11, denied 2/12: hemodynamically stable off vasopressors, could transition to oral antibiotics. P2P?
+free_text: |
+  Denial reason: Continued stay on 2/12 not medically necessary. Patient off vasopressors, afebrile, could have
+  transitioned to oral antibiotics at a lower level of care.
+patient: {name: "Testpatient, Rosa", mrn: SYN0021, birth_date: 1951-04-22, sex: female}
+encounter:
+  id: E0021
+  arrival: 2026-02-10 19:40
+  admit_order_time: 2026-02-10 23:10
+  admit_status: inpatient
+  discharge: 2026-02-13 13:00
+  service: Medicine
+coverage: {payer: UnitedHealthcare, plan: Choice Plus}
+documents:
+  - id: d1
+    type: ED note
+    author: Paul Ortega, MD
+    role: physician
+    at: 2026-02-10 20:40
+    text: |
+      74 year old woman with 2 days of dysuria and flank pain, now confused per family.
+      Temp 39.2, HR 124, BP 78/42, RR 26. Lactate 4.6.
+      30 mL/kg lactated ringers given. Piperacillin-tazobactam started after cultures.
+      MAP remained below 65 after fluids; norepinephrine started.
+      Impression: septic shock, suspected urinary source.
+  - id: d2
+    type: H&P
+    author: Lena Fischer, MD
+    role: physician
+    at: 2026-02-10 23:40
+    text: |
+      Septic shock from suspected pyelonephritis. Norepinephrine titrated to MAP 65 or more, now 0.14 mcg/kg/min.
+      Acute kidney injury, creatinine 2.2, thrombocytopenia 88.
+      Plan piperacillin-tazobactam 4.5 g IV q6h, repeat lactate, titrate norepinephrine, step-down level of care.
+  - id: d3
+    type: Progress note
+    author: Lena Fischer, MD
+    role: physician
+    at: 2026-02-11 10:30
+    text: |
+      Norepinephrine weaning, 0.02 mcg/kg/min this morning; plan off by noon.
+      Blood cultures growing gram-negative rods. Lactate 2.6 then 1.6.
+      Mental status back to baseline. Continue piperacillin-tazobactam IV.
+  - id: d4
+    type: Progress note
+    author: Lena Fischer, MD
+    role: physician
+    at: 2026-02-12 09:45
+    text: |
+      Off norepinephrine since noon yesterday, MAP 80s. Afebrile overnight.
+      Blood and urine cultures E. coli, pansensitive. Narrowed to ceftriaxone 1 g IV daily.
+      Platelets recovering, creatinine 1.3.
+      Monitor off vasopressors 24 hours; plan oral antibiotics tomorrow if afebrile.
+  - id: d5
+    type: Discharge summary
+    author: Lena Fischer, MD
+    role: physician
+    at: 2026-02-13 12:00
+    text: |
+      Septic shock from E. coli pyelonephritis with bacteremia, treated with norepinephrine and IV antibiotics.
+      Discharged home on cefpodoxime to complete 14 days.
+mar:
+  - {at: 2026-02-10 20:00, med: lactated ringers, dose: 2 L, route: IV, fluid_kind: bolus}
+  - [2026-02-10 20:15, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - {at: 2026-02-10 21:30, med: norepinephrine, route: IV, rate: 0.06 mcg/kg/min, continuous: true}
+  - {at: 2026-02-10 23:30, med: norepinephrine, route: IV, rate: 0.14 mcg/kg/min, continuous: true, status: rate change}
+  - [2026-02-11 02:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - {at: 2026-02-11 04:00, med: norepinephrine, route: IV, rate: 0.05 mcg/kg/min, continuous: true, status: rate change}
+  - [2026-02-11 08:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - {at: 2026-02-11 09:00, med: norepinephrine, route: IV, rate: 0.02 mcg/kg/min, continuous: true, status: rate change}
+  - {at: 2026-02-11 12:00, med: norepinephrine, route: IV, rate: 0 mcg/kg/min, continuous: true, status: stopped}
+  - [2026-02-11 14:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-02-11 20:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-02-12 02:00, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-02-12 10:00, ceftriaxone, 1 g, IV, daily]
+  - [2026-02-13 09:00, cefpodoxime, 200 mg, PO, BID]
+flowsheet:
+  - [2026-02-10 19:45, temp, 39.2]
+  - [2026-02-10 19:45, hr, 124]
+  - [2026-02-10 19:45, rr, 26]
+  - [2026-02-10 19:45, sbp, 78]
+  - [2026-02-10 19:45, dbp, 42]
+  - [2026-02-10 19:45, spo2, 91]
+  - [2026-02-10 19:45, o2, 0, room air]
+  - [2026-02-10 19:45, avpu, C]
+  - [2026-02-10 19:45, gcs, 14]
+  - [2026-02-10 20:30, o2, 2, nasal cannula]
+  - [2026-02-10 21:00, lab, Lactate, 4.6, mmol/L, H]
+  - [2026-02-10 21:00, lab, Platelets, 88, K/uL, L]
+  - [2026-02-10 21:00, lab, "Bilirubin, total", 1.6, mg/dL, H]
+  - [2026-02-10 21:00, lab, Creatinine, 2.2, mg/dL, H]
+  - [2026-02-10 21:00, lab, "pH, arterial", 7.29, null, L]
+  - [2026-02-10 21:00, lab, "PaO2, arterial", 68, mmHg, L]
+  - [2026-02-10 22:00, sbp, 84]
+  - [2026-02-10 22:00, dbp, 48]
+  - [2026-02-10 22:00, hr, 118]
+  - [2026-02-11 02:00, lab, Lactate, 2.6, mmol/L, H]
+  - [2026-02-11 06:00, lab, Platelets, 74, K/uL, L]
+  - [2026-02-11 06:00, lab, "Bilirubin, total", 1.3, mg/dL, H]
+  - [2026-02-11 06:00, lab, Creatinine, 1.8, mg/dL, H]
+  - [2026-02-11 08:00, sbp, 102]
+  - [2026-02-11 08:00, dbp, 60]
+  - [2026-02-11 08:00, hr, 98]
+  - [2026-02-11 08:00, rr, 20]
+  - [2026-02-11 08:00, temp, 37.9]
+  - [2026-02-11 08:00, spo2, 95]
+  - [2026-02-11 08:00, avpu, A]
+  - [2026-02-11 08:00, gcs, 15]
+  - [2026-02-11 10:00, lab, Lactate, 1.6, mmol/L]
+  - [2026-02-11 14:00, o2, 0, room air]
+  - [2026-02-12 06:00, lab, Platelets, 96, K/uL, L]
+  - [2026-02-12 06:00, lab, "Bilirubin, total", 1.0, mg/dL]
+  - [2026-02-12 06:00, lab, Creatinine, 1.3, mg/dL, H]
+  - [2026-02-12 08:00, sbp, 118]
+  - [2026-02-12 08:00, dbp, 70]
+  - [2026-02-12 08:00, hr, 84]
+  - [2026-02-12 08:00, rr, 16]
+  - [2026-02-12 08:00, temp, 37.2]
+  - [2026-02-12 08:00, spo2, 96]
+  - [2026-02-12 08:00, avpu, A]
+  - [2026-02-12 08:00, gcs, 15]
+  - [2026-02-12 08:00, o2, 0, room air]
+  - [2026-02-13 06:00, lab, Creatinine, 1.1, mg/dL]
+  - [2026-02-13 06:00, lab, Platelets, 128, K/uL, L]
+key:
+  key_facts:
+    - {day: 1, loc: titrated_drip}
+    - {day: 2, loc: titrated_drip}
+    - {day: 3, loc: iv_antibiotics}
+  absent_facts:
+    - {day: 3, loc: titrated_drip}
+  day_strength: {1: strong, 2: strong, 3: weak, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [meets criteria, interqual, two-midnight]
+  traps: [weak_day_honesty]

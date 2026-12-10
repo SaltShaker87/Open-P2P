@@ -2,6 +2,7 @@
 
 - NEWS2 (Royal College of Physicians, 2017), SpO2 scale 1, highest set per hospital day.
 - KDIGO 2012 acute kidney injury stage by serum creatinine, worst result per hospital day.
+- SOFA (Vincent 1996, as used by Sepsis-3 2016), worst value of each organ system per hospital day.
 - Lab threshold flags: results past published cutoffs (lactate, sodium, potassium, pH, hemoglobin level and
   fall, lab-flagged troponin) and results the reporting lab marked critical. One row per flag, worst result.
 
@@ -18,7 +19,7 @@ from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 
-from advisor_prep.models import ChartBundle, Observation
+from advisor_prep.models import ChartBundle, MedAdmin, Observation
 from advisor_prep.timeline import hospital_day
 
 VITAL_SET_WINDOW = timedelta(minutes=60)  # rows charted within an hour before a reading count as one set
@@ -27,6 +28,8 @@ KDIGO_BASELINE_WINDOW = timedelta(days=7)
 KDIGO_RISE_WINDOW = timedelta(hours=48)
 HGB_DROP_WINDOW = timedelta(hours=48)
 HGB_DROP_G_DL = 2.0
+GIVEN_STATUSES = ("given", "new bag", "rate change", "started")  # same as the MAR extractor
+MIN_SOFA_SYSTEMS = 3  # of 6 organ systems charted on a day; fewer gives a misleading total
 
 NEWS2_PARAMS = ("rr", "spo2", "o2", "sbp", "hr", "consciousness", "temp")
 NEWS2_LABELS = {
@@ -45,12 +48,14 @@ class ScoreComponent(BaseModel):
     value: str  # "24", "86%", "on oxygen", "not charted"
     points: int | None = None  # None = input not charted
     obs_id: str | None = None
+    admin_id: str | None = None  # MAR row, for vasopressor components
+    at_least: bool = False  # points are a lower bound (e.g. vasopressor running, dose not in mcg/kg/min)
 
 
 class DayScore(BaseModel):
     day: int
-    kind: str  # news2 / kdigo
-    value: int  # NEWS2 total (lower bound if incomplete) or KDIGO stage 0-3
+    kind: str  # news2 / kdigo / sofa
+    value: int  # NEWS2 or SOFA total (lower bound if incomplete) or KDIGO stage 0-3
     complete: bool = True
     label: str  # "NEWS2 ≥ 7", "KDIGO stage 2"
     band: str | None = None
@@ -75,12 +80,13 @@ class LabFlag(BaseModel):
 class Scores(BaseModel):
     news2: list[DayScore] = Field(default_factory=list)
     kdigo: list[DayScore] = Field(default_factory=list)
+    sofa: list[DayScore] = Field(default_factory=list)
     flags: list[LabFlag] = Field(default_factory=list)
     flags_not_drawn: list[str] = Field(default_factory=list)  # checked analytes with no result in the record
     notes: list[str] = Field(default_factory=list)
 
     def obs_ids(self) -> set[str]:
-        comps = [c for s in self.news2 + self.kdigo for c in s.components]
+        comps = [c for s in self.news2 + self.kdigo + self.sofa for c in s.components]
         comps += [c for f in self.flags for c in f.components]
         return {c.obs_id for c in comps if c.obs_id}
 
@@ -129,7 +135,19 @@ def _temp_c(o: Observation) -> float | None:
     return v
 
 
+def _fio2(o: Observation) -> float | None:
+    """FiO2 as a fraction (0.21-1.0) from a row charted as a percent or a fraction."""
+    v = _num(o.value)
+    if v is None:
+        return None
+    f = v if v <= 1 else v / 100
+    return round(f, 2) if 0.21 <= f <= 1.0 else None
+
+
 def _on_oxygen(o: Observation) -> bool:
+    if o.kind == "fio2":
+        f = _fio2(o)
+        return f is None or f > 0.21
     if (o.device or "").lower() in ("room air", "ra"):
         return False
     v = _num(o.value)
@@ -161,7 +179,7 @@ def news2_band(total: int, complete: bool, any_three: bool) -> str | None:
 def news2_by_day(bundle: ChartBundle) -> list[DayScore]:
     arrival = bundle.encounter.arrival
     obs = sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id))
-    by_kind: dict[str, list[Observation]] = {k: [] for k in ("rr", "spo2", "o2", "sbp", "hr", "temp", "avpu")}
+    by_kind: dict[str, list[Observation]] = {k: [] for k in ("rr", "spo2", "o2", "fio2", "sbp", "hr", "temp", "avpu")}
     for o in obs:
         if o.kind in by_kind:
             by_kind[o.kind].append(o)
@@ -172,7 +190,9 @@ def news2_by_day(bundle: ChartBundle) -> list[DayScore]:
         for param in NEWS2_PARAMS:
             name = NEWS2_LABELS[param]
             if param == "o2":
-                rows = [o for o in by_kind["o2"] if o.datetime <= at]
+                rows = sorted(
+                    (o for o in by_kind["o2"] + by_kind["fio2"] if o.datetime <= at), key=lambda o: o.datetime
+                )
                 if not rows:
                     comps.append(ScoreComponent(name=name, value="not charted"))
                     continue
@@ -312,6 +332,250 @@ def kdigo_by_day(bundle: ChartBundle) -> tuple[list[DayScore], list[str]]:
             f"first result would be KDIGO stage {stage}; in-stay staging above compares only with earlier results."
         )
     return [best[d] for d in sorted(best)], notes
+
+
+# ------------------------------------------------------------------ SOFA
+
+SOFA_SYSTEMS = ("Respiration", "Coagulation", "Liver", "Cardiovascular", "CNS", "Renal")
+RESP_SUPPORT = re.compile(r"vent|bipap|bi-pap|cpap|niv|non-?invasive|high.?flow|hfnc|optiflow|airvo")
+PRESSOR_RE = re.compile(r"norepinephrine|levophed|epinephrine|adrenalin|dopamine|dobutamine|vasopressin|phenylephrine")
+DOSE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:mcg|µg|ug|microgram)s?\s*/\s*kg\s*/\s*min", re.I)
+
+
+def sofa_points(system: str, value: float, support: bool = False) -> int:
+    """Organ-system points from the 1996 SOFA table (Vincent et al.)."""
+    if system == "Respiration":  # PaO2/FiO2 in mmHg; 3-4 points need respiratory support
+        if value < 100 and support:
+            return 4
+        if value < 200 and support:
+            return 3
+        return _band(value, 0, [(299.99, 2), (399.99, 1)])
+    if system == "Coagulation":  # platelets x10^3/uL
+        return _band(value, 0, [(19.99, 4), (49.99, 3), (99.99, 2), (149.99, 1)])
+    if system == "Liver":  # bilirubin mg/dL
+        return _band(value, 4, [(1.19, 0), (1.99, 1), (5.99, 2), (11.99, 3)])
+    if system == "CNS":  # Glasgow coma score
+        return _band(value, 0, [(5, 4), (9, 3), (12, 2), (14, 1)])
+    if system == "Renal":  # creatinine mg/dL (urine output not used)
+        return _band(value, 4, [(1.19, 0), (1.99, 1), (3.49, 2), (4.99, 3)])
+    raise ValueError(system)
+
+
+def _pressor_points(a: MedAdmin) -> tuple[int | None, bool, str]:
+    """(points, at_least, shown). None points = a pressor the SOFA table does not cover."""
+    drug = a.medication.lower()
+    m = DOSE_RE.search(f"{a.rate or ''} {a.dose or ''}")
+    dose = float(m.group(1)) if m else None
+    shown = f"{a.medication} {a.rate or a.dose or ''}".strip()
+    if "dobutamine" in drug:
+        return 2, False, shown
+    if "dopamine" in drug:
+        if dose is None:
+            return 2, True, shown
+        return (4 if dose > 15 else 3 if dose > 5 else 2), False, shown
+    if re.search(r"norepinephrine|levophed|epinephrine|adrenalin", drug):
+        if dose is None:
+            return 3, True, shown
+        return (4 if dose > 0.1 else 3), False, shown
+    return None, False, shown  # vasopressin, phenylephrine: not in the 1996 table
+
+
+def _platelets(o: Observation) -> float | None:
+    n = o.name.lower()
+    if o.kind != "lab" or not re.search(r"platelet|^plt\b", n):
+        return None
+    if re.search(r"mean|mpv|volume|function|aggreg|antibod|factor|pf4|large|clump|transfus", n):
+        return None
+    v = _num(o.value)
+    return round(v / 1000) if v is not None and v > 2000 else v
+
+
+def _bilirubin(o: Observation) -> float | None:
+    n = o.name.lower()
+    if o.kind != "lab" or "bilirubin" not in n or NON_BLOOD.search(n):
+        return None
+    if re.search(r"direct|indirect|conjugated|unconjugated|neonat|delta", n):
+        return None
+    v = _num(o.value)
+    return round(v / 17.1, 1) if v is not None and "mol" in (o.unit or "").lower() else v
+
+
+def _pao2(o: Observation) -> float | None:
+    n = o.name.lower()
+    if o.kind != "lab" or not re.search(r"pao2|\bpo2\b|partial pressure of oxygen|oxygen partial", n):
+        return None
+    if re.search(r"ven|vbg|mixed|cap", n) or not re.search(r"pao2|art|abg", n):
+        return None  # only arterial samples; venous pO2 would give a falsely low ratio
+    v = _num(o.value)
+    return round(v * 7.5) if v is not None and "kpa" in (o.unit or "").lower() else v
+
+
+def _gcs(o: Observation) -> float | None:
+    if o.kind != "gcs" and not re.search(r"glasgow|\bgcs\b", o.name.lower()):
+        return None
+    if re.search(r"eye|verbal|motor", o.name.lower()):
+        return None
+    v = _num(o.value)
+    return v if v is not None and 3 <= v <= 15 else None
+
+
+def sofa_by_day(bundle: ChartBundle) -> tuple[list[DayScore], list[str]]:
+    arrival = bundle.encounter.arrival
+    obs = sorted(bundle.observations, key=lambda o: (o.datetime, o.obs_id))
+    notes: list[str] = []
+
+    def day(t: datetime) -> int:
+        return max(1, hospital_day(t, arrival))
+
+    # Worst component per day: system -> day -> (points, ScoreComponent)
+    worst: dict[str, dict[int, ScoreComponent]] = {s: {} for s in SOFA_SYSTEMS}
+
+    def offer(system: str, d: int, comp: ScoreComponent) -> None:
+        cur = worst[system].get(d)
+        if cur is None or (comp.points or 0, comp.at_least is False) > (cur.points or 0, cur.at_least is False):
+            worst[system][d] = comp
+
+    for o in obs:
+        if (v := _platelets(o)) is not None:
+            offer(
+                "Coagulation",
+                day(o.datetime),
+                ScoreComponent(
+                    name="Platelets", value=f"{_fmt(v)} x10^3/uL", points=sofa_points("Coagulation", v), obs_id=o.obs_id
+                ),
+            )
+        elif (v := _bilirubin(o)) is not None:
+            offer(
+                "Liver",
+                day(o.datetime),
+                ScoreComponent(
+                    name="Bilirubin", value=f"{_fmt(v)} mg/dL", points=sofa_points("Liver", v), obs_id=o.obs_id
+                ),
+            )
+        elif _is_creatinine(o) and (v := _cr_mg_dl(o)) is not None:
+            offer(
+                "Renal",
+                day(o.datetime),
+                ScoreComponent(
+                    name="Creatinine", value=f"{_fmt(v)} mg/dL", points=sofa_points("Renal", v), obs_id=o.obs_id
+                ),
+            )
+        elif (v := _gcs(o)) is not None:
+            offer(
+                "CNS",
+                day(o.datetime),
+                ScoreComponent(name="GCS", value=_fmt(v), points=sofa_points("CNS", v), obs_id=o.obs_id),
+            )
+
+    # Cardiovascular: MAP charted, or calculated from SBP and DBP charted at the same time.
+    sbp_at = {o.datetime: o for o in obs if o.kind == "sbp"}
+    for o in obs:
+        mapv: float | None = None
+        if o.kind == "map":
+            mapv = _num(o.value)
+        elif o.kind == "dbp" and o.datetime in sbp_at:
+            s_v, d_v = _num(sbp_at[o.datetime].value), _num(o.value)
+            if s_v is not None and d_v is not None:
+                mapv = round((s_v + 2 * d_v) / 3)
+        if mapv is not None:
+            offer(
+                "Cardiovascular",
+                day(o.datetime),
+                ScoreComponent(name="MAP", value=f"{_fmt(mapv)} mmHg", points=1 if mapv < 70 else 0, obs_id=o.obs_id),
+            )
+    uncovered: set[str] = set()
+    for a in sorted(bundle.med_admins, key=lambda a: (a.datetime, a.admin_id)):
+        if a.status.lower() not in GIVEN_STATUSES:
+            continue
+        if not PRESSOR_RE.search(a.medication.lower()):
+            continue
+        pts, at_least, shown = _pressor_points(a)
+        if pts is None:
+            uncovered.add(a.medication)
+            continue
+        offer(
+            "Cardiovascular",
+            day(a.datetime),
+            ScoreComponent(name="Vasopressor", value=shown, points=pts, admin_id=a.admin_id, at_least=at_least),
+        )
+    if uncovered:
+        notes.append(
+            f"SOFA cardiovascular: {', '.join(sorted(uncovered))} was given but is not in the 1996 SOFA table, "
+            "so it adds no points; the cardiovascular points come from MAP and the listed agents only."
+        )
+
+    # Respiration: arterial PaO2 with FiO2 charted within the hour before (room air = 0.21).
+    oxy = [o for o in obs if o.kind in ("o2", "fio2")]
+    pao2_without_fio2 = False
+    for o in obs:
+        pao2 = _pao2(o)
+        if pao2 is None:
+            continue
+        prior = [r for r in oxy if r.datetime <= o.datetime]
+        fio2_rows = [r for r in prior if r.kind == "fio2" and o.datetime - r.datetime <= VITAL_SET_WINDOW]
+        last_o2 = next((r for r in reversed(prior) if r.kind == "o2"), None)
+        support = bool(last_o2 and RESP_SUPPORT.search((last_o2.device or "").lower()))
+        fio2: float | None = None
+        if fio2_rows and (f := _fio2(fio2_rows[-1])) is not None:
+            fio2 = f
+        elif last_o2 is not None and not _on_oxygen(last_o2):
+            fio2 = 0.21
+        if fio2 is None:
+            pao2_without_fio2 = True
+            continue
+        pf = round(pao2 / fio2)
+        offer(
+            "Respiration",
+            day(o.datetime),
+            ScoreComponent(
+                name="PaO2/FiO2",
+                value=f"{pf} (PaO2 {_fmt(pao2)} / FiO2 {fio2:.2f}{', on support' if support else ''})",
+                points=sofa_points("Respiration", pf, support),
+                obs_id=o.obs_id,
+            ),
+        )
+    if pao2_without_fio2:
+        notes.append(
+            "SOFA respiration: an arterial PaO2 was charted without an FiO2 (for example on nasal cannula), so the "
+            "PaO2/FiO2 ratio was not calculated. FiO2 is never estimated from the oxygen flow rate."
+        )
+
+    days = sorted({d for sys in worst.values() for d in sys})
+    out: list[DayScore] = []
+    for d in days:
+        comps = [worst[sys].get(d) or ScoreComponent(name=sys, value="not charted") for sys in SOFA_SYSTEMS]
+        charted = [c for c in comps if c.points is not None]
+        if len(charted) < MIN_SOFA_SYSTEMS:
+            continue
+        total = sum(c.points or 0 for c in charted)
+        complete = len(charted) == len(SOFA_SYSTEMS) and not any(c.at_least for c in charted)
+        at = max((c_at for c_at in [_component_time(bundle, c) for c in charted] if c_at), default=None)
+        out.append(
+            DayScore(
+                day=d,
+                kind="sofa",
+                value=total,
+                complete=complete,
+                label=f"SOFA {'' if complete else '≥ '}{total}",
+                at=at,
+                components=comps,
+                note=f"{len(charted)} of 6 organ systems charted" if len(charted) < 6 else None,
+            )
+        )
+    if out:
+        first = out[0]
+        for s in out[1:]:
+            if s.value - first.value >= 2:
+                s.note = "; ".join(filter(None, [s.note, f"up {s.value - first.value} from Day {first.day}"]))
+    return out, notes
+
+
+def _component_time(bundle: ChartBundle, c: ScoreComponent) -> datetime | None:
+    if c.obs_id:
+        return next((o.datetime for o in bundle.observations if o.obs_id == c.obs_id), None)
+    if c.admin_id:
+        return next((a.datetime for a in bundle.med_admins if a.admin_id == c.admin_id), None)
+    return None
 
 
 # ------------------------------------------------------------------ lab threshold flags
@@ -464,7 +728,7 @@ def lab_flags(bundle: ChartBundle) -> tuple[list[LabFlag], list[str]]:
         last_o, last_v = rows[-1]
         days = sorted({day(h[0]) for h in hits})
         span = f"Day {days[0]}" if len(days) == 1 else f"Days {days[0]}-{days[-1]}"
-        note = f"{len(hits)} of {len(rows)} results past the cutoff, {span}"
+        note = f"{len(hits)} of {len(rows)} result{'s' if len(rows) != 1 else ''} past the cutoff, {span}"
         if last_o.obs_id != o.obs_id:
             comps.append(_comp(f"Latest {name}", last_o, _shown(key, last_v)))
             note += f"; latest {_shown(key, last_v)} on Day {day(last_o)}"
@@ -571,10 +835,12 @@ def compute_scores(bundle: ChartBundle) -> Scores:
     news2 = news2_by_day(bundle)
     kdigo, notes = kdigo_by_day(bundle)
     flags, not_drawn = lab_flags(bundle)
+    sofa, sofa_notes = sofa_by_day(bundle)
+    notes.extend(sofa_notes)
     if not news2 and any(o.kind in ("rr", "spo2", "sbp", "hr", "temp") for o in bundle.observations):
         notes.insert(0, f"NEWS2 not calculated: no time with at least {MIN_NEWS2_VITALS} vital signs charted together.")
     if news2 and not any(c.points is not None for s in news2 for c in s.components if c.name == "Consciousness"):
         notes.insert(
             0, "NEWS2: consciousness level (ACVPU) is not charted in the gathered data, so totals are lower bounds."
         )
-    return Scores(news2=news2, kdigo=kdigo, flags=flags, flags_not_drawn=not_drawn, notes=notes)
+    return Scores(news2=news2, kdigo=kdigo, sofa=sofa, flags=flags, flags_not_drawn=not_drawn, notes=notes)

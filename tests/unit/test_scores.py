@@ -6,9 +6,17 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from advisor_prep.models import ChartBundle, Encounter, Observation, Patient
+from advisor_prep.models import ChartBundle, Encounter, MedAdmin, Observation, Patient
 from advisor_prep.packet import build_packet
-from advisor_prep.scores import compute_scores, kdigo_stage, lab_flags, news2_points
+from advisor_prep.scores import (
+    ScoreComponent,
+    compute_scores,
+    kdigo_stage,
+    lab_flags,
+    news2_points,
+    sofa_by_day,
+    sofa_points,
+)
 from tests.conftest import brief_for
 
 T0 = datetime(2026, 3, 1, 10, 0)
@@ -223,3 +231,129 @@ def test_lab_flags_on_test_cases_and_in_packet() -> None:
     assert "Potassium 2.4 mmol/L, below 2.5 mmol/L (1 of 3 results past the cutoff, Day 1; latest 3.4" in section
     assert "— Potassium 2.4 mmol/L [LAB-" in section
     assert "Not in the gathered record (cannot be called normal): lactate, sodium, blood pH" in section
+
+
+@pytest.mark.parametrize(
+    ("system", "value", "points"),
+    [
+        ("Coagulation", 150, 0), ("Coagulation", 149, 1), ("Coagulation", 99, 2), ("Coagulation", 49, 3),
+        ("Coagulation", 19, 4),
+        ("Liver", 1.1, 0), ("Liver", 1.2, 1), ("Liver", 2.0, 2), ("Liver", 6.0, 3), ("Liver", 12.0, 4),
+        ("Renal", 1.1, 0), ("Renal", 1.2, 1), ("Renal", 2.0, 2), ("Renal", 3.5, 3), ("Renal", 5.0, 4),
+        ("CNS", 15, 0), ("CNS", 13, 1), ("CNS", 12, 2), ("CNS", 9, 3), ("CNS", 5, 4),
+        ("Respiration", 400, 0), ("Respiration", 399, 1), ("Respiration", 299, 2), ("Respiration", 150, 2),
+    ],
+)  # fmt: skip
+def test_sofa_points_match_the_published_table(system: str, value: float, points: int) -> None:
+    assert sofa_points(system, value) == points
+
+
+def test_sofa_respiration_needs_support_for_3_or_4() -> None:
+    assert sofa_points("Respiration", 150, support=True) == 3
+    assert sofa_points("Respiration", 90, support=True) == 4
+    assert sofa_points("Respiration", 90, support=False) == 2
+
+
+def _mar(aid: str, med: str, rate: str | None, minutes: int = 0, status: str = "given") -> MedAdmin:
+    return MedAdmin(
+        admin_id=aid, medication=med, route="IV", rate=rate, continuous=True, status=status,
+        datetime=T0 + timedelta(minutes=minutes),
+    )  # fmt: skip
+
+
+def _sofa_bundle(obs: list[Observation], mar: list[MedAdmin] | None = None) -> ChartBundle:
+    b = _bundle(obs)
+    b.med_admins = mar or []
+    return b
+
+
+def test_sofa_by_day_worst_value_and_lower_bound() -> None:
+    obs = [
+        _lab("p1", "Platelets", "120", 0, "K/uL"),
+        _lab("p2", "Platelet count", "45000", 300, "/uL"),  # 45 x10^3: 3 points, worst of the day
+        _lab("mpv", "Mean platelet volume", "12", 0, "fL"),
+        _lab("b1", "Bilirubin, total", "41", 0, "umol/L"),  # 2.4 mg/dL: 2 points
+        _lab("db", "Bilirubin, direct", "9", 0, "mg/dL"),
+        _lab("c1", "Creatinine", "1.0", 0, "mg/dL"),
+        _o("s1", "sbp", "80", 60),
+        _o("d1", "dbp", "50", 60),  # MAP 60: 1 point
+    ]
+    [day1], notes = sofa_by_day(_sofa_bundle(obs))
+    by = {c.name: c for c in day1.components}
+    assert (by["Platelets"].value, by["Platelets"].points) == ("45 x10^3/uL", 3)
+    assert (by["Bilirubin"].value, by["Bilirubin"].points) == ("2.4 mg/dL", 2)
+    assert (by["MAP"].value, by["MAP"].points, by["MAP"].obs_id) == ("60 mmHg", 1, "d1")
+    assert by["Respiration"].points is None and by["CNS"].points is None
+    assert (day1.value, day1.complete, day1.label) == (6, False, "SOFA ≥ 6")
+    assert notes == []
+
+
+def test_sofa_vasopressor_doses() -> None:
+    base = [_lab("c1", "Creatinine", "1.0", 0), _lab("p1", "Platelets", "200", 0), _lab("b1", "Bilirubin", "0.8", 0)]
+
+    def cv(*mar: MedAdmin) -> tuple[ScoreComponent, list[str]]:
+        [day], notes = sofa_by_day(_sofa_bundle(base, list(mar)))
+        return next(c for c in day.components if c.name in ("Vasopressor", "Cardiovascular")), notes
+
+    c, _ = cv(_mar("m1", "norepinephrine", "0.08 mcg/kg/min"))
+    assert (c.points, c.admin_id, c.at_least) == (3, "m1", False)
+    c, _ = cv(_mar("m1", "norepinephrine", "0.08 mcg/kg/min"), _mar("m2", "norepinephrine", "0.2 mcg/kg/min", 60))
+    assert (c.points, c.admin_id) == (4, "m2")
+    assert cv(_mar("m1", "dopamine", "8 mcg/kg/min"))[0].points == 3
+    assert cv(_mar("m1", "dobutamine", "5 mcg/kg/min"))[0].points == 2
+    # Rate in mL/hr: any norepinephrine dose scores at least 3, shown as a lower bound.
+    c, _ = cv(_mar("m1", "norepinephrine", "8 mL/hr"))
+    assert (c.points, c.at_least) == (3, True)
+    # A stopped drip does not count; vasopressin is not in the 1996 table and says so.
+    c, notes = cv(
+        _mar("m1", "norepinephrine", "0 mcg/kg/min", status="stopped"), _mar("v1", "vasopressin", "0.03 units/min")
+    )
+    assert c.points is None
+    assert "vasopressin was given but is not in the 1996 SOFA table" in notes[0]
+
+
+def test_sofa_respiration_uses_arterial_pao2_and_charted_fio2_only() -> None:
+    base = [_lab("c1", "Creatinine", "1.0", 0), _lab("p1", "Platelets", "200", 0), _lab("b1", "Bilirubin", "0.8", 0)]
+    vent = [
+        _o("dev", "o2", "0", -120, device="ventilator"),
+        _o("fi", "fio2", "60", -30, unit="%"),
+        _lab("pa", "PaO2, arterial", "84", 0, "mmHg"),  # 84 / 0.6 = 140 on support: 3
+        _lab("vp", "pO2, venous", "30", 0, "mmHg"),  # venous: ignored
+    ]
+    [day], _ = sofa_by_day(_sofa_bundle(base + vent))
+    resp = next(c for c in day.components if c.name == "PaO2/FiO2")
+    assert (resp.value, resp.points, resp.obs_id) == ("140 (PaO2 84 / FiO2 0.60, on support)", 3, "pa")
+
+    nc = [_o("nc", "o2", "3", -30, device="nasal cannula", unit="L/min"), _lab("pa", "PaO2 arterial", "70", 0)]
+    [day], notes = sofa_by_day(_sofa_bundle(base + nc))
+    assert next(c for c in day.components if c.name == "Respiration").points is None
+    assert "FiO2 is never estimated from the oxygen flow rate" in notes[0]
+
+    ra = [_o("ra", "o2", "0", -30, device="room air"), _lab("pa", "ABG PaO2", "63", 0)]
+    [day], _ = sofa_by_day(_sofa_bundle(base + ra))
+    assert next(c for c in day.components if c.name == "PaO2/FiO2").value == "300 (PaO2 63 / FiO2 0.21)"
+
+
+def test_sofa_needs_three_systems_and_reports_a_rise() -> None:
+    assert sofa_by_day(_sofa_bundle([_lab("c1", "Creatinine", "2.5", 0), _lab("p1", "Platelets", "60", 0)]))[0] == []
+    obs = [
+        _lab("c1", "Creatinine", "1.0", 0), _lab("p1", "Platelets", "200", 0), _lab("b1", "Bilirubin", "0.8", 0),
+        _lab("c2", "Creatinine", "2.1", 1440), _lab("p2", "Platelets", "90", 1440),
+        _lab("b2", "Bilirubin", "0.8", 1440),
+    ]  # fmt: skip
+    days, _ = sofa_by_day(_sofa_bundle(obs))
+    assert [(s.day, s.value) for s in days] == [(1, 0), (2, 4)]
+    assert days[1].note == "3 of 6 organ systems charted; up 4 from Day 1"
+
+
+def test_sofa_on_septic_shock_case_and_in_packet() -> None:
+    from tests.conftest import bundle_for
+
+    brief = brief_for("c21")
+    assert [(s.day, s.label) for s in brief.scores.sofa] == [(1, "SOFA ≥ 10"), (2, "SOFA ≥ 7"), (3, "SOFA ≥ 3")]
+    assert brief.scores.news2[0].label == "NEWS2 16"  # consciousness charted as C: complete
+    p = build_packet(bundle_for("c21"), brief)
+    section = p.text.split("=== CLINICAL SCORES")[1].split("===")[1]
+    assert "- Day 1: SOFA ≥ 10 (5 of 6 organ systems charted) — Respiration not charted · Platelets 88" in section
+    assert "Vasopressor norepinephrine 0.14 mcg/kg/min (4) [MED-" in section
+    assert "FiO2 is never estimated" in section

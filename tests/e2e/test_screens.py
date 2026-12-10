@@ -239,6 +239,19 @@ def test_lab_threshold_flags_on_scores_card(page: Page) -> None:
     assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
 
 
+def test_sofa_column_on_septic_shock_case(page: Page) -> None:
+    create_testset_case(page, "c21")
+    card = page.locator("[data-testid=scores-card]")
+    expect(card.locator("thead").first).to_contain_text("SOFA")
+    expect(card).to_contain_text("SOFA ≥ 10")
+    expect(card).to_contain_text("norepinephrine 0.14 mcg/kg/min (4)")
+    expect(card).to_contain_text("FiO2 is never estimated")
+    expect(card.locator("[data-testid=lab-flag]").first).to_contain_text("Lactate 4.6 mmol/L")
+    card.screenshot(path="test-results/screens/17_sofa.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+
+
 def test_narrow_window_has_no_horizontal_scroll(page: Page) -> None:
     create_testset_case(page, "c11")
     page.set_viewport_size({"width": 1000, "height": 800})

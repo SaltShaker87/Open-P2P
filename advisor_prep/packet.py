@@ -591,8 +591,12 @@ def _scores_section(scores: Scores, b: _Builder) -> str:
     lines = ["=== CLINICAL SCORES (CALCULATED BY CODE FROM THE TAGGED ROWS; DO NOT RECALCULATE) ==="]
 
     def comp_text(c: ScoreComponent) -> str:
-        tag = f" {b.use(b.obs_tag[c.obs_id])}" if c.obs_id and c.obs_id in b.obs_tag else ""
-        pts = f" ({c.points})" if c.points is not None else ""
+        tag = ""
+        if c.obs_id and c.obs_id in b.obs_tag:
+            tag = f" {b.use(b.obs_tag[c.obs_id])}"
+        elif c.admin_id and c.admin_id in b.admin_tag:
+            tag = f" {b.use(b.admin_tag[c.admin_id])}"
+        pts = f" ({'≥ ' if c.at_least else ''}{c.points})" if c.points is not None else ""
         return f"{c.name} {c.value}{pts}{tag}"
 
     if scores.news2:
@@ -619,6 +623,19 @@ def _scores_section(scores: Scores, b: _Builder) -> str:
             lines.append(f"- Day {s.day} {s.at:%m/%d %H:%M}: {s.label}{note} — {comps}")
     else:
         lines.append("KDIGO AKI stage: fewer than two creatinine results, not calculated.")
+    if scores.sofa:
+        lines.append(
+            "SOFA (Vincent 1996; the organ dysfunction score used by Sepsis-3), worst value of each organ system per "
+            "day. Points in parentheses. Renal uses creatinine only (urine output not used). Sepsis-3 counts an "
+            "acute rise of 2 or more from baseline, with baseline taken as 0 unless prior organ dysfunction is "
+            "known; pre-admission values are not in the gathered record."
+        )
+        for s in scores.sofa:
+            note = f" ({s.note})" if s.note else ""
+            comps = " · ".join(comp_text(c) for c in s.components)
+            lines.append(f"- Day {s.day}: {s.label}{note} — {comps}")
+    else:
+        lines.append("SOFA: not calculated (no day with at least 3 of the 6 organ systems charted).")
     lines.append(
         "LAB THRESHOLD FLAGS: results past a published cutoff, or marked critical by the lab. One line per flag, "
         "worst result first; the cutoff and its source follow the value."

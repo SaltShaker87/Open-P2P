@@ -134,7 +134,7 @@ class MedAdmin(BaseModel):
 
 class Observation(BaseModel):
     obs_id: str
-    kind: str  # o2, spo2, temp, hr, sbp, rr, lab
+    kind: str  # o2, fio2, spo2, temp, hr, sbp, dbp, map, rr, gcs, avpu, lab
     name: str  # display name ("SpO2", "Potassium", "O2 device")
     value: str
     unit: str | None = None

@@ -250,3 +250,28 @@ def test_mappers() -> None:
     )
     assert (cov.payer_name, cov.secondary_payer) == ("First", "Second")
     assert json.dumps(RESOURCES)  # fixtures are plain JSON
+
+
+def test_mappers_for_score_inputs() -> None:
+    def obs(code: str, **value: object) -> dict[str, object]:
+        return {"id": code, "effectiveDateTime": "2025-01-05T10:00:00", "code": {"coding": [{"code": code}]}, **value}
+
+    bp = map_observation(
+        {
+            **obs("85354-9"),
+            "component": [
+                {"code": {"coding": [{"code": "8480-6"}]}, "valueQuantity": {"value": 84}},
+                {"code": {"coding": [{"code": "8462-4"}]}, "valueQuantity": {"value": 46}},
+            ],
+        },
+        0,
+    )
+    assert [(o.kind, o.value) for o in bp] == [("sbp", "84"), ("dbp", "46")]
+    assert [(o.kind, o.value) for o in map_observation(obs("9269-2", valueQuantity={"value": 13}), 0)] == [
+        ("gcs", "13")
+    ]
+    avpu = map_observation(obs("67775-7", valueCodeableConcept={"text": "Voice"}), 0)
+    assert [(o.kind, o.value) for o in avpu] == [("avpu", "Voice")]
+    # Ventilator FiO2 is a fraction, not an oxygen flow in L/min.
+    fio2 = map_observation(obs("19994-3", valueQuantity={"value": 40, "unit": "%"}), 0)
+    assert [(o.kind, o.value, o.unit) for o in fio2] == [("fio2", "40", "%")]

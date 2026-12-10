@@ -130,7 +130,7 @@ uv run advisor-prep eval
 uv run advisor-prep eval --extractor llm --base-url http://spark:8000/v1 --model <model-name>
 ```
 
-20 synthetic cases in [testset/cases/](testset/cases/) with answer keys: key late-day facts, facts that must
+21 synthetic cases in [testset/cases/](testset/cases/) with answer keys: key late-day facts, facts that must
 *not* appear (oral vs IV, maintenance vs bolus, drip vs SC), day strength per day, two-midnight applicability
 and timing, and forbidden output strings (symptom-to-diagnosis upgrades, negated diagnoses, commercial-plan
 two-midnight bait, criteria-met bait). Reports go to `eval_runs/`. The bar is in

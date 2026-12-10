@@ -30,9 +30,27 @@ level-of-care (IPLOC) determination, with the build order agreed for Advisor Pre
 | NEWS2 (RCP 2017) | Deterioration and death | ≥5 medium, ≥7 high | Structured (consciousness not yet mapped) | High | **Built** |
 | KDIGO AKI (creatinine) | AKI stage | Stage 1–3 | Structured | High | **Built** |
 | Lab threshold flags | — | See table below | Structured | High | **Built** |
-| SOFA (Sepsis-3) | Organ dysfunction and death | Rise of ≥2 | Structured; GCS from notes | High: sepsis clinical-validation denials | Next |
+| SOFA (Sepsis-3) | Organ dysfunction and death | Rise of ≥2 | Structured (GCS from flowsheet) | High: sepsis clinical-validation denials | **Built** |
 | qSOFA | Death in suspected infection | ≥2 | Structured + mental status | Low: SSC 2021 advises against using it alone | — |
 | SIRS | Inflammatory response | ≥2 | Structured | Low: sensitive, not specific | — |
+
+### SOFA (built)
+
+Worst value of each organ system per hospital day, from the 1996 table (Vincent et al.):
+
+- **Respiration:** arterial PaO2 only (venous pO2 ignored) over a charted FiO2 within the hour before, or
+  0.21 on room air. FiO2 is never estimated from a nasal-cannula flow rate, so on nasal cannula this
+  system shows "not charted". 3–4 points require respiratory support (ventilator, BiPAP/CPAP, high flow).
+- **Coagulation:** platelets. **Liver:** total bilirubin. **Renal:** creatinine only (no urine output).
+- **CNS:** GCS total from the flowsheet (LOINC 9269-2).
+- **Cardiovascular:** MAP charted or calculated from SBP and DBP charted together; vasopressors from the
+  MAR by mcg/kg/min dose. A norepinephrine, epinephrine or dopamine drip without a mcg/kg/min dose scores
+  the lowest tier it could be, shown as "≥". Vasopressin and phenylephrine are not in the 1996 table and
+  add no points (a note says so).
+- At least 3 of 6 systems must be charted for a day's total. A rise of 2 or more from Day 1 is noted.
+
+The FHIR gatherer now also maps diastolic BP, MAP, GCS, ACVPU (which completes NEWS2) and FiO2 (the
+ventilator FiO2 code 19994-3 was previously misread as an oxygen flow).
 
 ### Lab threshold flags (built)
 
@@ -118,7 +136,7 @@ them normal.
 ## Build order
 
 1. ~~Lab threshold flags~~ (done)
-2. SOFA
+2. ~~SOFA~~ (done; test case c21 septic shock)
 3. CURB-65 + PSI
 4. Glasgow-Blatchford (+ Oakland)
 5. ADHERE + BAP-65

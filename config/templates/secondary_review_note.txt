@@ -1,0 +1,30 @@
+PHYSICIAN ADVISOR SECONDARY REVIEW
+Date: {{date}}    Physician advisor: {{advisor}}
+Request: {{request_type}}    Payer: {{payer}}
+Hospital day {{hospital_day}}, midnights passed {{midnights}}
+
+UR request (verbatim):
+{{nurse_message}}
+
+Day-by-day hospital-only care:
+{{day_grid}}
+
+Supporting inpatient:
+{{supporting_inpatient}}
+
+Supporting a lower level of care:
+{{supporting_lower}}
+
+Physician-documented diagnoses:
+{{diagnoses}}
+
+Discharge plan and barriers:
+{{discharge}}
+
+Documentation gaps:
+{{gaps}}
+
+Questions for attending:
+{{questions}}
+
+Physician advisor determination: {{decision}}

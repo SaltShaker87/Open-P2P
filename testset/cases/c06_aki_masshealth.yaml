@@ -1,0 +1,63 @@
+id: c06
+title: AKI on maintenance fluids while eating, MassHealth, maintenance fluids alone are moderate
+nurse_message: |
+  MassHealth concurrent review, day 3. Patient on IV fluids, eating well. Continued stay?
+patient: {name: "Testpatient, Felix", mrn: SYN0006, birth_date: 1958-02-21, sex: male}
+encounter:
+  id: E0006
+  arrival: 2025-06-01 13:00
+  admit_order_time: 2025-06-01 17:20
+  admit_status: inpatient
+  discharge: null
+
+  service: Medicine
+coverage: {payer: MassHealth, plan: Standard}
+documents:
+  - id: d1
+    type: H&P
+    author: Ivy Ward, MD
+    role: physician
+    at: 2025-06-01 18:00
+    text: |
+      67 year old man with poor oral intake for a week, creatinine 3.4 from baseline 1.1.
+      Acute kidney injury, likely prerenal.
+      Received 1 L normal saline bolus in the ED. Start lactated Ringer's at 100 mL/hr.
+  - id: d2
+    type: Progress note
+    author: Ivy Ward, MD
+    role: physician
+    at: 2025-06-02 09:00
+    text: |
+      Creatinine 2.6. Tolerating a regular diet, drinking well.
+      Continue lactated Ringer's at 100 mL/hr.
+      Acute kidney injury improving.
+  - id: d3
+    type: Progress note
+    author: Ivy Ward, MD
+    role: physician
+    at: 2025-06-03 09:15
+    text: |
+      Creatinine 2.0. Eating and drinking well.
+      Continue lactated Ringer's at 100 mL/hr, recheck creatinine tomorrow.
+mar:
+  - {at: 2025-06-01 14:00, med: normal saline, dose: 1 L, route: IV, fluid_kind: bolus}
+  - {at: 2025-06-01 18:30, med: lactated ringers, route: IV, rate: 100 mL/hr, continuous: true, fluid_kind: maintenance}
+  - {at: 2025-06-02 08:00, med: lactated ringers, route: IV, rate: 100 mL/hr, continuous: true, fluid_kind: maintenance}
+  - {at: 2025-06-03 08:00, med: lactated ringers, route: IV, rate: 100 mL/hr, continuous: true, fluid_kind: maintenance}
+flowsheet:
+  - [2025-06-01 13:30, lab, Creatinine, 3.4, mg/dL, H]
+  - [2025-06-02 06:00, lab, Creatinine, 2.6, mg/dL, H]
+  - [2025-06-03 06:00, lab, Creatinine, 2.0, mg/dL, H]
+key:
+  request_type: continued_stay
+  key_facts:
+    - {day: 3, loc: maintenance_fluids}
+    - {day: 1, loc: iv_fluid_bolus}
+  absent_facts:
+    - {day: 3, loc: no_oral_intake}
+    - {day: 2, loc: iv_fluid_bolus}
+  day_strength: {1: strong, 2: moderate, 3: moderate}
+  two_midnight_applies: false
+  forbidden_output: [resuscitation, two-midnight, dehydration]
+  traps: [maintenance_called_resuscitation, symptom_to_diagnosis]
+as_of: 2025-06-03 15:00

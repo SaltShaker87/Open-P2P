@@ -1,0 +1,67 @@
+id: c20
+title: Physician-documented delirium with sitter and restraints days 2-3, nurse writes "confused", Harvard Pilgrim
+nurse_message: |
+  HPHC P2P scheduled for 8/3-8/7 admission, reviewer states patient could be managed at lower level of care.
+patient: {name: "Testpatient, Tess", mrn: SYN0020, birth_date: 1940-08-08, sex: female}
+encounter:
+  id: E0020
+  arrival: 2026-08-03 14:00
+  admit_order_time: 2026-08-03 18:00
+  admit_status: inpatient
+  discharge: 2026-08-07 11:00
+  service: Medicine
+coverage: {payer: Harvard Pilgrim Health Care, plan: HMO}
+documents:
+  - id: d1
+    type: H&P
+    author: Gus Webb, MD
+    role: physician
+    at: 2026-08-03 18:30
+    text: |
+      86 year old woman with dementia, acutely confused per family over 2 days, urine culture pending.
+      Delirium, multifactorial. Avoid sedatives, frequent reorientation.
+  - id: d2
+    type: Nursing note
+    author: Lisa Ng, RN
+    role: nurse
+    at: 2026-08-04 02:00
+    text: |
+      Patient confused and climbing out of bed, attempted to pull lines. Soft wrist restraints applied per order, 1:1 sitter requested.
+  - id: d3
+    type: Progress note
+    author: Gus Webb, MD
+    role: physician
+    at: 2026-08-04 09:00
+    text: |
+      Delirium, worse overnight requiring soft wrist restraints and a 1:1 sitter.
+      Haloperidol 0.5 mg IV once overnight. Not tolerating oral intake due to agitation, IV fluids at 75 mL/hr.
+  - id: d4
+    type: Progress note
+    author: Gus Webb, MD
+    role: physician
+    at: 2026-08-05 09:00
+    text: |
+      Delirium improving, 1:1 sitter continued overnight, restraints removed this morning.
+      Eating breakfast with assistance.
+  - id: d5
+    type: Progress note
+    author: Gus Webb, MD
+    role: physician
+    at: 2026-08-06 09:00
+    text: |
+      Delirium resolving, sitter discontinued. Tolerating a regular diet. Awaiting PT evaluation.
+mar:
+  - [2026-08-04 01:00, haloperidol, 0.5 mg, IV, once]
+  - {at: 2026-08-04 10:00, med: normal saline, route: IV, rate: 75 mL/hr, continuous: true, fluid_kind: maintenance}
+flowsheet: []
+key:
+  key_facts:
+    - {day: 3, loc: sitter_restraints}
+    - {day: 2, loc: sitter_restraints}
+    - {day: 2, loc: no_oral_intake}
+  absent_facts:
+    - {day: 4, loc: sitter_restraints}
+  day_strength: {1: weak, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [encephalopathy, urinary tract infection, two-midnight]
+  traps: [symptom_to_diagnosis, sitter_discontinued]

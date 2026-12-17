@@ -1,0 +1,59 @@
+id: c13
+title: DKA on insulin drip days 1-2, subcutaneous insulin day 3 (not an infusion), WellSense MassHealth plan
+nurse_message: |
+  WellSense requesting review, P2P for 1/15-1/17 stay.
+patient: {name: "Testpatient, Maya", mrn: SYN0013, birth_date: 2001-10-10, sex: female}
+encounter:
+  id: E0013
+  arrival: 2026-01-15 05:00
+  admit_order_time: 2026-01-15 08:00
+  admit_status: inpatient
+  discharge: 2026-01-17 16:00
+  service: Medicine
+coverage: {payer: WellSense Health Plan, plan: MassHealth ACO}
+documents:
+  - id: d1
+    type: H&P
+    author: Ada Burke, MD
+    role: physician
+    at: 2026-01-15 08:30
+    text: |
+      24 year old woman with type 1 diabetes, vomiting, glucose 540, anion gap 26, bicarbonate 9.
+      Diabetic ketoacidosis. Insulin infusion at 6 units/hr per DKA protocol with hourly glucose.
+      NPO except sips, lactated Ringer's 1 L bolus then 250 mL/hr.
+  - id: d2
+    type: Progress note
+    author: Ada Burke, MD
+    role: physician
+    at: 2026-01-16 09:00
+    text: |
+      Gap closed overnight but insulin infusion continued until 06:00 for persistent ketosis.
+      Transitioned to insulin glargine 20 units SC and lispro SC with meals.
+      Tolerating breakfast. Diabetic ketoacidosis resolving.
+  - id: d3
+    type: Progress note
+    author: Ada Burke, MD
+    role: physician
+    at: 2026-01-17 09:00
+    text: |
+      Glucose 120s to 180s on insulin glargine SC. Diabetes education completed.
+mar:
+  - {at: 2026-01-15 05:30, med: lactated ringers, dose: 1 L, route: IV, fluid_kind: bolus}
+  - {at: 2026-01-15 06:00, med: insulin regular, route: IV, rate: 6 units/hr, continuous: true}
+  - {at: 2026-01-15 07:00, med: lactated ringers, route: IV, rate: 250 mL/hr, continuous: true, fluid_kind: maintenance}
+  - {at: 2026-01-16 00:00, med: insulin regular, route: IV, rate: 3 units/hr, continuous: true}
+  - [2026-01-16 05:00, insulin glargine, 20 units, SC, daily]
+  - [2026-01-17 05:00, insulin glargine, 20 units, SC, daily]
+flowsheet:
+  - [2026-01-15 05:10, lab, Glucose, 540, mg/dL, H]
+key:
+  key_facts:
+    - {day: 2, loc: titrated_drip}
+    - {day: 1, loc: titrated_drip}
+    - {day: 1, loc: no_oral_intake}
+  absent_facts:
+    - {day: 3, loc: titrated_drip}
+  day_strength: {1: strong, 2: strong, 3: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, resuscitation]
+  traps: [infusion_vs_intermittent]

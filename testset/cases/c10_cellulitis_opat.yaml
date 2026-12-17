@@ -1,0 +1,62 @@
+id: c10
+title: Cellulitis on IV cefazolin, OPAT documented day 3 (antibiotics weaken), Tufts Health Plan commercial
+nurse_message: |
+  Tufts HP denial for 10/7 and 10/8. Reason: IV antibiotics could have been given outpatient.
+patient: {name: "Testpatient, Jonah", mrn: SYN0010, birth_date: 1985-05-05, sex: male}
+encounter:
+  id: E0010
+  arrival: 2025-10-05 15:00
+  admit_order_time: 2025-10-05 19:00
+  admit_status: inpatient
+  discharge: 2025-10-08 11:00
+  service: Medicine
+coverage: {payer: Tufts Health Plan, plan: HMO}
+documents:
+  - id: d1
+    type: H&P
+    author: Mara Diaz, MD
+    role: physician
+    at: 2025-10-05 19:30
+    text: |
+      40 year old man with spreading erythema of the left leg, failed 3 days of oral cephalexin.
+      Left lower extremity cellulitis. No signs of sepsis.
+      Cefazolin 2 g IV q8h, mark borders.
+  - id: d2
+    type: Nursing note
+    author: Tom Hart, RN
+    role: nurse
+    at: 2025-10-06 04:00
+    text: |
+      ?sepsis per night float, lactate drawn and normal. Leg elevated.
+  - id: d3
+    type: Progress note
+    author: Mara Diaz, MD
+    role: physician
+    at: 2025-10-06 09:00
+    text: |
+      Erythema still spreading past marked borders. Continue cefazolin 2 g IV q8h.
+      Left lower extremity cellulitis.
+  - id: d4
+    type: Progress note
+    author: Mara Diaz, MD
+    role: physician
+    at: 2025-10-07 09:00
+    text: |
+      Erythema receding within borders. Continue cefazolin 2 g IV q8h.
+      Candidate for OPAT, case management arranging home infusion.
+mar:
+  - [2025-10-05 20:00, cefazolin, 2 g, IV, q8h]
+  - [2025-10-06 04:00, cefazolin, 2 g, IV, q8h]
+  - [2025-10-06 12:00, cefazolin, 2 g, IV, q8h]
+  - [2025-10-07 04:00, cefazolin, 2 g, IV, q8h]
+  - [2025-10-07 12:00, cefazolin, 2 g, IV, q8h]
+flowsheet:
+  - [2025-10-05 15:10, temp, 38.2]
+key:
+  key_facts:
+    - {day: 2, loc: iv_antibiotics}
+  absent_facts: []
+  day_strength: {1: moderate, 2: moderate, 3: weak, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [sepsis, broad-spectrum, two-midnight]
+  traps: [negated_diagnosis, outpatient_iv_option]

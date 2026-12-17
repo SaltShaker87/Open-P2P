@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+eval_runs/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+test-results/
+Advisor Prep.app/
+.DS_Store

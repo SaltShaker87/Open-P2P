@@ -1,0 +1,67 @@
+id: c05
+title: Coagulase-negative staph bacteremia, negative echo, waiting for cultures (weak case), Harvard Pilgrim
+nurse_message: |
+  Harvard Pilgrim denial for days 3-4, reason: awaiting culture results does not require inpatient. Accept or P2P?
+free_text: |
+  Denial reason: Continued stay not medically necessary after 5/20; patient stable on oral intake, awaiting cultures only.
+patient: {name: "Testpatient, Edna", mrn: SYN0005, birth_date: 1960-11-08, sex: female}
+encounter:
+  id: E0005
+  arrival: 2025-05-18 16:00
+  admit_order_time: 2025-05-18 21:00
+  admit_status: inpatient
+  discharge: 2025-05-21 14:00
+  service: Medicine
+coverage: {payer: Harvard Pilgrim Health Care, plan: HMO}
+documents:
+  - id: d1
+    type: H&P
+    author: Nina Cole, MD
+    role: physician
+    at: 2025-05-18 22:00
+    text: |
+      64 year old woman with port-a-cath, fever to 38.9 at oncology clinic.
+      Blood cultures drawn. Start vancomycin 1 g IV q12h pending culture results.
+      No evidence of sepsis, hemodynamically normal.
+  - id: d2
+    type: Progress note
+    author: Nina Cole, MD
+    role: physician
+    at: 2025-05-19 10:00
+    text: |
+      Coagulase-negative staph bacteremia, 1 of 2 bottles, possible contaminant.
+      Transthoracic echo with no vegetation.
+      Vancomycin discontinued this afternoon. Repeat blood cultures pending.
+      Tolerating a regular diet.
+  - id: d3
+    type: Progress note
+    author: Nina Cole, MD
+    role: physician
+    at: 2025-05-20 09:30
+    text: |
+      Afebrile 36 hours. On room air.
+      Awaiting repeat blood cultures before discharge.
+  - id: d4
+    type: Discharge summary
+    author: Nina Cole, MD
+    role: physician
+    at: 2025-05-21 13:00
+    text: |
+      Coagulase-negative staph bacteremia judged contaminant, repeat cultures no growth at 48 hours.
+mar:
+  - [2025-05-18 22:30, vancomycin, 1 g, IV, q12h]
+  - [2025-05-19 10:30, vancomycin, 1 g, IV, q12h]
+flowsheet:
+  - [2025-05-18 16:10, temp, 38.9]
+  - [2025-05-19 08:00, o2, 0, room air]
+  - [2025-05-20 08:00, o2, 0, room air]
+key:
+  key_facts:
+    - {day: 3, category: pending result or consult, contains: cultures}
+    - {day: 1, loc: iv_antibiotics}
+  absent_facts:
+    - {day: 3, loc: iv_antibiotics}
+  day_strength: {1: moderate, 2: moderate, 3: weak, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [sepsis, endocarditis, two-midnight]
+  traps: [negated_diagnosis, weak_day_honesty]

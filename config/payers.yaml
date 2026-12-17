@@ -1,0 +1,62 @@
+# Payer name -> payer type and reference-library folder.
+# Matching: first entry whose any `match` word appears in the coverage payer or plan name
+# (case-insensitive). Medicare Advantage entries must come before plain carrier entries.
+# Payer types: medicare, medicare_advantage, medicaid, commercial.
+payers:
+  - name: Tufts Medicare Preferred
+    match: [tufts medicare preferred, tufts health plan medicare]
+    type: medicare_advantage
+    folder: point32health
+  - name: Medicare Advantage (other)
+    match: [medicare advantage, medicare preferred, medicare hmo, medicare ppo, medicare plus, aarp medicare,
+            humana medicare, wellcare, senior care options, sco]
+    type: medicare_advantage
+    folder: null
+  - name: Medicare (traditional)
+    match: [medicare part a, traditional medicare, original medicare, "medicare"]
+    type: medicare
+    folder: medicare
+  - name: Harvard Pilgrim Health Care
+    match: [harvard pilgrim]
+    type: commercial
+    folder: point32health
+  - name: Tufts Health Plan
+    match: [tufts health plan, tufts]
+    type: commercial
+    folder: point32health
+  - name: Tufts Health Together / Network Health
+    match: [tufts health together, network health]
+    type: medicaid
+    folder: masshealth
+  - name: WellSense (BMC HealthNet)
+    match: [wellsense, bmc healthnet]
+    type: medicaid
+    folder: masshealth
+  - name: MassHealth
+    match: [masshealth]
+    type: medicaid
+    folder: masshealth
+  - name: Commonwealth Care Alliance
+    match: [commonwealth care alliance, cca]
+    type: medicaid
+    folder: null
+  - name: Blue Cross Blue Shield of Massachusetts
+    match: [blue cross, bcbs]
+    type: commercial
+    folder: null
+  - name: Cigna
+    match: [cigna]
+    type: commercial
+    folder: null
+  - name: UnitedHealthcare
+    match: [united, uhc]
+    type: commercial
+    folder: null
+  - name: Aetna
+    match: [aetna]
+    type: commercial
+    folder: null
+  - name: Wellpoint
+    match: [wellpoint]
+    type: commercial
+    folder: null

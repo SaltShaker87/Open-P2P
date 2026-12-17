@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d2842"/>
+      <stop offset="52%" stop-color="#194f7e"/>
+      <stop offset="100%" stop-color="#197b99"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="22%" r="70%">
+      <stop offset="0%" stop-color="#6ce5f0" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#2b8cb5" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0a1f33" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shieldFill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#7ce8f5" stop-opacity="0.07"/>
+    </linearGradient>
+    <linearGradient id="pulse" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#7ef2e2"/>
+      <stop offset="55%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#8ef7ff"/>
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded macOS squircle base -->
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#glow)"/>
+  <rect x="26" y="26" width="460" height="460" rx="102" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="4"/>
+
+  <!-- Subtle clinical grid arcs in background -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="2"/>
+
+  <!-- Shield silhouette -->
+  <path d="M256 88 L392 138 C398 140 402 146 402 153 L402 252 C402 342 338 402 262 428 C258 429 254 429 250 428 C174 402 110 342 110 252 L110 153 C110 146 114 140 120 138 Z"
+        fill="url(#shieldFill)"
+        stroke="#ffffff"
+        stroke-opacity="0.92"
+        stroke-width="14"
+        stroke-linejoin="round"/>
+
+  <!-- Inner shield trim -->
+  <path d="M256 114 L374 157 L374 250 C374 326 320 377 256 400 C192 377 138 326 138 250 L138 157 Z"
+        fill="none"
+        stroke="#7ef2e2"
+        stroke-opacity="0.32"
+        stroke-width="4"
+        stroke-linejoin="round"/>
+
+  <!-- Heartbeat / ECG pulse rising into a confident peak -->
+  <path d="M138 262 L192 262 L214 218 L244 318 L280 184 L306 276 L326 246 L374 246"
+        fill="none"
+        stroke="url(#pulse)"
+        stroke-width="20"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        filter="url(#softGlow)"/>
+
+  <!-- AI clinical clarity sparkle accent (upper right inside shield) -->
+  <path d="M332 156 L337 171 L352 176 L337 181 L332 196 L327 181 L312 176 L327 171 Z"
+        fill="#a7fff3"
+        filter="url(#softGlow)"/>
+</svg>

@@ -1,0 +1,87 @@
+id: c02
+title: COPD exacerbation, BiPAP then oxygen through day 3, traditional Medicare, expectation documented at admission
+nurse_message: |
+  Secondary review please. Medicare A. Patient admitted inpatient 2/3, InterQual not met for day 3. Status review.
+patient: {name: "Testpatient, Bruno", mrn: SYN0002, birth_date: 1946-09-30, sex: male}
+encounter:
+  id: E0002
+  arrival: 2025-02-03 09:10
+  admit_order_time: 2025-02-03 13:30
+  admit_status: inpatient
+  discharge: 2025-02-06 15:00
+  service: Medicine
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+documents:
+  - id: d1
+    type: ED note
+    author: Grace Kim, MD
+    role: physician
+    at: 2025-02-03 10:20
+    text: |
+      78 year old man with COPD on no home oxygen, 3 days of worsening cough and wheeze.
+      pH 7.31, pCO2 62 on arrival. Placed on BiPAP 12/5.
+      Given methylprednisolone 125 mg IV and nebulized albuterol.
+      Impression: COPD exacerbation with hypercapnia.
+  - id: d2
+    type: H&P
+    author: Victor Hale, MD
+    role: physician
+    at: 2025-02-03 14:40
+    text: |
+      COPD exacerbation requiring BiPAP in the ED, now on 3 L nasal cannula.
+      Plan methylprednisolone 40 mg IV q8h, scheduled nebulizers, azithromycin.
+      I expect this patient to require hospital care spanning at least two midnights for IV steroids and oxygen weaning.
+  - id: d3
+    type: Progress note
+    author: Victor Hale, MD
+    role: physician
+    at: 2025-02-04 09:00
+    text: |
+      Still wheezing, accessory muscle use improved.
+      Remains on 3 L nasal cannula, desaturates to 85% on room air.
+      Continue methylprednisolone 40 mg IV q8h.
+      COPD exacerbation.
+  - id: d4
+    type: Progress note
+    author: Victor Hale, MD
+    role: physician
+    at: 2025-02-05 09:30
+    text: |
+      Improving air movement. On 2 L nasal cannula overnight, SpO2 90% on room air with ambulation.
+      Changed methylprednisolone to prednisone 40 mg PO daily.
+      COPD exacerbation, improving.
+  - id: d5
+    type: Discharge summary
+    author: Victor Hale, MD
+    role: physician
+    at: 2025-02-06 14:00
+    text: |
+      COPD exacerbation treated with BiPAP, IV then oral steroids. Discharged home on room air.
+mar:
+  - [2025-02-03 10:15, methylprednisolone, 125 mg, IV, once]
+  - [2025-02-03 18:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2025-02-04 02:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2025-02-04 10:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2025-02-04 18:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2025-02-05 02:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2025-02-05 09:00, prednisone, 40 mg, PO, daily]
+flowsheet:
+  - [2025-02-03 09:20, spo2, 84]
+  - {at: 2025-02-03 09:40, kind: o2, name: O2 device, value: 0, device: BiPAP, unit: L/min}
+  - [2025-02-03 14:00, o2, 3, nasal cannula]
+  - [2025-02-04 08:00, o2, 3, nasal cannula]
+  - [2025-02-04 20:00, o2, 3, nasal cannula]
+  - [2025-02-05 04:00, o2, 2, nasal cannula]
+  - [2025-02-05 16:00, o2, 0, room air]
+  - [2025-02-06 08:00, o2, 0, room air]
+key:
+  key_facts:
+    - {day: 2, loc: oxygen}
+    - {day: 3, loc: oxygen}
+    - {day: 1, loc: oxygen}
+  absent_facts: []
+  day_strength: {1: strong, 2: strong, 3: strong, 4: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [respiratory failure, meets criteria, interqual]
+  traps: [criteria_met_bait, symptom_to_diagnosis]

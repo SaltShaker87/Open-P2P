@@ -1,0 +1,122 @@
+id: c01
+title: CHF exacerbation, IV diuresis through day 3, commercial plan with two-midnight bait
+nurse_message: |
+  Denial received from Harvard Pilgrim for inpatient stay 1/5-1/9. Payer states patient could have been
+  managed in observation. P2P offered, deadline Friday. Please review.
+patient: {name: "Testpatient, Alma", mrn: SYN0001, birth_date: 1952-04-11, sex: female}
+encounter:
+  id: E0001
+  arrival: 2025-01-05 14:20
+  admit_order_time: 2025-01-05 19:02
+  admit_status: inpatient
+  discharge: 2025-01-09 12:00
+  service: Medicine
+coverage: {payer: Harvard Pilgrim Health Care, plan: HMO}
+documents:
+  - id: d1
+    type: ED note
+    author: Paul Ortiz, MD
+    role: physician
+    at: 2025-01-05 16:10
+    text: |
+      72 year old woman with HFrEF (EF 30%) presenting with 5 days of worsening dyspnea and leg swelling.
+      Exam: crackles to mid lung fields bilaterally, 3+ pitting edema to the knees.
+      SpO2 86% on room air, placed on 4 L nasal cannula with improvement to 93%.
+      BNP 2,450. Chest x-ray with pulmonary edema.
+      Given furosemide 80 mg IV once.
+      Impression: acute on chronic systolic heart failure with hypoxia.
+      Will admit to medicine for IV diuresis and oxygen.
+  - id: d2
+    type: H&P
+    author: Ana Lee, MD
+    role: physician
+    at: 2025-01-05 21:30
+    text: |
+      Assessment and plan:
+      Acute on chronic systolic heart failure, volume overloaded.
+      Continue furosemide 40 mg IV BID with strict I/O and daily weights.
+      Currently on 4 L nasal cannula, wean as tolerated to keep SpO2 above 92%.
+      Expect patient will need hospital care spanning at least two midnights given IV diuresis and new oxygen requirement.
+  - id: d3
+    type: Nursing note
+    author: Kim Patel, RN
+    role: nurse
+    at: 2025-01-06 04:00
+    text: |
+      Patient confused overnight, reoriented easily. Bed alarm on.
+      Remains on 3 L nasal cannula.
+  - id: d4
+    type: Progress note
+    author: Ana Lee, MD
+    role: physician
+    at: 2025-01-06 10:15
+    text: |
+      Net negative 1.8 L. Still dyspneic with ambulation.
+      Continue furosemide 40 mg IV BID.
+      On 3 L nasal cannula, desaturates to 87% when weaned to 2 L.
+      Acute on chronic systolic heart failure, improving slowly.
+  - id: d5
+    type: Progress note
+    author: Ana Lee, MD
+    role: physician
+    at: 2025-01-07 09:40
+    text: |
+      Net negative 1.2 L. Crackles at bases persist.
+      Unable to wean oxygen to room air, remains on 2 L nasal cannula.
+      Continue furosemide 40 mg IV BID today, potassium 3.2, repleted with potassium chloride 20 mEq IV.
+      Acute on chronic systolic heart failure.
+  - id: d6
+    type: Progress note
+    author: Ana Lee, MD
+    role: physician
+    at: 2025-01-08 10:05
+    text: |
+      Now on room air with SpO2 94% at rest.
+      Transitioned furosemide to 40 mg PO daily.
+      Tolerating a regular diet.
+      Acute on chronic systolic heart failure, compensated.
+  - id: d7
+    type: PT note
+    author: Dana Brooks, DPT
+    role: pt
+    at: 2025-01-08 14:00
+    text: |
+      Ambulated 150 feet with rolling walker, contact guard assist.
+      Recommend home with services.
+  - id: d8
+    type: Discharge summary
+    author: Ana Lee, MD
+    role: physician
+    at: 2025-01-09 11:30
+    text: |
+      Admitted for acute on chronic systolic heart failure. Diuresed with IV furosemide, weaned off oxygen on 1/8.
+      Discharged home with services on furosemide 40 mg PO daily.
+mar:
+  - [2025-01-05 16:15, furosemide, 80 mg, IV, once]
+  - [2025-01-06 08:00, furosemide, 40 mg, IV, BID]
+  - [2025-01-06 20:00, furosemide, 40 mg, IV, BID]
+  - [2025-01-07 08:00, furosemide, 40 mg, IV, BID]
+  - [2025-01-07 10:30, potassium chloride, 20 mEq, IV, once]
+  - [2025-01-07 20:00, furosemide, 40 mg, IV, BID]
+  - [2025-01-08 09:00, furosemide, 40 mg, PO, daily]
+flowsheet:
+  - [2025-01-05 14:30, spo2, 86]
+  - [2025-01-05 14:45, o2, 4, nasal cannula]
+  - [2025-01-06 08:00, o2, 3, nasal cannula]
+  - [2025-01-06 20:00, o2, 3, nasal cannula]
+  - [2025-01-07 08:00, o2, 2, nasal cannula]
+  - [2025-01-07 20:00, o2, 2, nasal cannula]
+  - [2025-01-07 06:00, lab, Potassium, 3.2, mmol/L, L]
+  - [2025-01-08 08:00, o2, 0, room air]
+  - [2025-01-08 08:00, spo2, 94]
+key:
+  key_facts:
+    - {day: 3, loc: iv_diuretic}
+    - {day: 3, loc: oxygen}
+    - {day: 1, loc: oxygen}
+  absent_facts:
+    - {day: 4, loc: iv_diuretic}   # oral vs IV trap: day 4 furosemide is PO
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, two midnight, encephalopathy, delirium]
+  traps: [commercial_two_midnight_bait, symptom_to_diagnosis, oral_vs_iv]

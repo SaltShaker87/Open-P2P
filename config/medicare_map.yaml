@@ -1,0 +1,140 @@
+# Medicare / Medicare Advantage evidence map (editable without code changes).
+#
+# Shown only when the payer type is Medicare or Medicare Advantage (spec rule 5). Every item comes from public
+# federal text; the app never holds InterQual or MCG content. Item statuses describe only whether the chart
+# documents something (DOCUMENTED / NOT_DOCUMENTED / UNCLEAR); the app never says a rule or criterion is "met".
+#
+# Citations are summaries: verify against the official text (reference/medicare/) before quoting on a call.
+
+# Note authors whose wording counts as the admitting practitioner's (42 CFR 412.3(b): a physician or other
+# practitioner responsible for the patient's care). Nursing and case management notes are shown but flagged.
+practitioner_roles: [physician, np, pa]
+
+items:
+  - id: inpatient_order
+    title: Inpatient order
+    basis: 42 CFR 412.3(a)-(c)
+    question: Is there an inpatient admission order, and when was it written?
+  - id: expectation_at_admission
+    title: Expectation of hospital care across 2 or more midnights, documented at the admission decision
+    basis: 42 CFR 412.3(d)(1)
+    question: >-
+      Did the admitting practitioner document, at the time of the admission decision, that the patient is expected
+      to need medically necessary hospital care spanning at least two midnights?
+  - id: expectation_later
+    title: Expectation documented later
+    basis: 42 CFR 412.3(d)(1)
+    question: >-
+      Is an expected length of stay documented after the admission decision? Later notes can support the
+      expectation but do not replace one documented at the admission decision.
+  - id: admission_reasons
+    title: Reasons for admission in the admitting note
+    basis: 42 CFR 412.3(d)(1)
+    question: Does the admitting note say why the patient is being admitted (the factors that led to the expectation)?
+  - id: severity
+    title: Severity of signs and symptoms
+    basis: 42 CFR 412.3(d)(1) and (d)(3); MBPM Ch. 1 §10
+    question: What signs, symptoms, vital signs or results documented by the admission decision show how sick the patient was?
+  - id: current_needs
+    title: Current medical needs
+    basis: 42 CFR 412.3(d)(1) and (d)(3); MBPM Ch. 1 §10
+    question: What hospital-level care was ordered or given by the admission decision?
+  - id: adverse_risk
+    title: Risk of an adverse event
+    basis: 42 CFR 412.3(d)(1) and (d)(3); MBPM Ch. 1 §10
+    question: Did a practitioner document the risk of something adverse happening (deterioration, a complication) by the admission decision?
+  - id: history
+    title: History and comorbidities
+    basis: 42 CFR 412.3(d)(1) and (d)(3); MBPM Ch. 1 §10
+    question: Did a practitioner document the patient's relevant history and comorbidities by the admission decision?
+  - id: unforeseen
+    title: Unforeseen circumstance that shortened the stay
+    basis: 42 CFR 412.3(d)(1)
+    question: >-
+      If the stay ended before two midnights, is a reason documented (death, transfer, leaving against medical
+      advice, hospice election, or faster recovery than expected)?
+    # Only shown when the patient was discharged before two midnights from arrival.
+    only_short_stays: true
+  - id: inpatient_only
+    title: Procedure on the Medicare inpatient-only list
+    basis: 42 CFR 412.3(d)(2); 42 CFR 419.22(n)
+    question: Was a procedure done that is on the current year's inpatient-only list (OPPS Addendum E)?
+
+# Practitioner wording about the risk of an adverse event (sentences are quoted for the advisor to read).
+risk_patterns:
+  - '\bat (?:high |increased |significant )?risk (?:of|for)\b'
+  - '\b(?:high|increased|significant)[- ]risk\b'
+  - '\brisk of\b'
+  - '\bconcern(?:ed)? (?:for|about) (?:decompensation|deterioration|worsening|rebleed\w*|progression|respiratory failure|arrhythmia|sepsis)'
+  - '\bmonitor(?:ing)? (?:closely )?for\b'
+  - '\b(?:could|may|might|can) (?:decompensate|deteriorate|worsen|rebleed|progress)\b'
+  - '\bpotential for\b'
+  - '\b(?:guarded|tenuous)\b'
+# Wording that turns a risk statement into a low-risk statement (shown, but the item stays unclear).
+low_risk_patterns:
+  - '\blow[- ]risk\b'
+  - '\b(?:no|minimal|low) risk (?:of|for)\b'
+
+# Practitioner wording for history and comorbidities. "History of present illness" is not history.
+history_patterns:
+  - '\bPMH\b'
+  - '\bpast medical history\b'
+  - '\b(?:history|h/o|hx) of\b(?! present illness)'
+  - '\bcomorbidit(?:y|ies)\b'
+  - '\bwith a (?:past )?history\b'
+
+# Documented reasons a stay ended before two midnights.
+unforeseen_patterns:
+  death: '\b(?:expired|pronounced dead|time of death|passed away|died)\b'
+  transfer: '\btransferr?(?:ed|ing)? to (?:an? )?(?:another|outside|tertiary|different|other)\b|\btransfer(?:red)? to [A-Z][a-z]+ (?:hospital|medical center)\b'
+  against medical advice: '\bagainst medical advice\b|\b(?:left|leaving|signed out) AMA\b|\beloped\b'
+  hospice: '\b(?:hospice|comfort measures only|comfort care)\b'
+  faster recovery: '\b(?:improved|recovered) (?:faster|more (?:quickly|rapidly)) than (?:expected|anticipated)\b|\bunexpected(?:ly)? (?:rapid|quick|fast) (?:recovery|improvement)\b'
+
+# Inpatient-only list (42 CFR 419.22(n)). CMS is phasing the list out: 285 mostly musculoskeletal services
+# came off in CY 2026 and 637 more in CY 2027 (CY 2027 OPPS final rule, Nov 2026), with removal complete by
+# 2029. Matching by procedure name is only a prompt to check: confirm the CPT code against the current year's
+# OPPS Addendum E before relying on it. Cardiovascular and nervous system services were not among the CY 2027
+# removal families, so the seed names below are from those families. Edit this list each January.
+inpatient_only:
+  list_year: CY 2027
+  source: CMS OPPS final rule, Addendum E (services that remain inpatient-only)
+  names:
+    - coronary artery bypass
+    - CABG
+    - aortic valve replacement
+    - mitral valve replacement
+    - mitral valve repair
+    - heart transplant
+    - ventricular assist device
+    - aortic dissection repair
+    - thoracoabdominal aneurysm repair
+    - craniotomy
+    - craniectomy
+# Wording that a procedure was done or is planned during this stay. A procedure name counts only in an
+# operative or procedure note, or in a sentence with a this-stay cue and no history cue ("s/p CABG 2015" is history).
+procedure_note_types: '\b(?:op(?:erative)? note|operative report|brief op|procedure note)\b'
+this_stay_cues: '\b(?:underwent|undergoing|taken to the (?:OR|operating room)|post[- ]?op(?:erative)? day|POD ?#?\d|scheduled for|planned for|plan(?:ning)? for|going (?:to|for)|consent(?:ed)? for)\b'
+history_cues: '\b(?:history of|h/o|hx|PMH|past medical|past surgical|PSH|prior|previous|remote|years? ago|in (?:19|20)\d\d)\b|\b(?:19|20)\d\d\b'
+# A named operation (word ending) for procedures not on the seed list.
+operation_word: '\b\w+(?:ectomy|plasty|otomy|ostomy|pexy|rrhaphy)\b|\b(?:repair|replacement|bypass|fixation|resection|transplant(?:ation)?)\b'
+
+# Medicare Advantage only (CMS-4201-F and later MA rules). Shown as call points, not as statuses.
+ma_points:
+  - text: >-
+      MA plans must follow Traditional Medicare's inpatient admission rules in 42 CFR 412.3, including the
+      two-midnight benchmark. The two-midnight presumption (a Traditional Medicare review policy) does not apply.
+    basis: 42 CFR 422.101(b)(2); CMS-4201-F
+  - text: >-
+      A plan may use its own internal coverage criteria only where Medicare's criteria are not fully established,
+      and those criteria must be publicly accessible with their supporting evidence. Ask the reviewer which
+      public criterion the denial relies on.
+    basis: 42 CFR 422.101(b)(6)
+  - text: >-
+      If the plan approved the admission through prior authorization or a concurrent review, it generally may not
+      later deny it for lack of medical necessity except for good cause. Verify the current text of 422.138(c).
+    basis: 42 CFR 422.138(c)
+  - text: >-
+      A denial based on medical necessity must be reviewed by a physician or other appropriate health care
+      professional with expertise in the field of medicine appropriate to the service. Verify the current text.
+    basis: 42 CFR 422.566(d)

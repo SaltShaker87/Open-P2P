@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "advisor-prep",
+      "runtimeExecutable": ".venv/bin/advisor-prep",
+      "runtimeArgs": ["serve", "--dev-user", "--port", "8400"],
+      "port": 8400
+    }
+  ]
+}

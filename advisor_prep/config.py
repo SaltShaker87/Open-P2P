@@ -108,6 +108,8 @@ class Settings:
     fhir_client_id: str = ""
     fhir_private_key_path: str = ""
     fhir_key_id: str = "advisor-prep-sandbox-1"
+    updates_repo: str = "SaltShaker87/Open-P2P"
+    updates_auto_check: bool = True
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -186,6 +188,8 @@ _MAP = {
     ("fhir", "client_id"): "fhir_client_id",
     ("fhir", "private_key_path"): "fhir_private_key_path",
     ("fhir", "key_id"): "fhir_key_id",
+    ("updates", "repo"): "updates_repo",
+    ("updates", "auto_check"): "updates_auto_check",
 }
 
 

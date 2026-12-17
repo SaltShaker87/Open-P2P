@@ -24,7 +24,7 @@ def test_sessions_expire(store: Store) -> None:
     tok = store.login("u", "pw-pw-pw-pw", hours=0)
     assert tok and store.session_user(tok) is None
     tok = store.login("u", "pw-pw-pw-pw")
-    assert store.session_user(tok) == {"username": "u", "display_name": "U"}
+    assert store.session_user(tok) == {"username": "u", "display_name": "U", "admin": False}
     store.logout(tok)  # type: ignore[arg-type]
     assert store.session_user(tok) is None
 

@@ -30,6 +30,13 @@ admission_window_hours = 12
 # Medicare recertification threshold in hospital days. UNCONFIRMED (open question 4).
 recert_day = 12
 
+[updates]
+# Public GitHub repository the Settings page asks about. No token is sent.
+# owner/name only. The default is this project.
+repo = "SaltShaker87/Open-P2P"
+# Look once a day. The look never installs; an admin has to press Update now.
+auto_check = true
+
 [fhir]
 # Epic standard data interface. Synthetic mode only allows the public test environment.
 base_url = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"

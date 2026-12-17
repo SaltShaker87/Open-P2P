@@ -38,7 +38,9 @@ def server(tmp_path: Path) -> Iterator[str]:
     store = Store(settings.resolved_db_path())
     store.create_user(USER, PASSWORD, "Dr. E2E")
     # The real background worker, as in production: the brief builds after the case is created.
-    app = create_app(settings, store, sync_build=False, start_background=True)
+    # The brief worker runs, as in production. The daily GitHub update check stays off
+    # so browser tests do not call out to the network.
+    app = create_app(settings, store, sync_build=False, start_background=True, check_updates=False)
     port = _free_port()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=srv.run, daemon=True)

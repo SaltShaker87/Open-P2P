@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT UNIQUE NOT NULL,
     display_name TEXT NOT NULL,
     pw_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    admin INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -142,6 +143,13 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        cols = {row["name"] for row in self.db.execute("PRAGMA table_info(users)")}
+        if "admin" not in cols:
+            self.db.execute("ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+            self.db.commit()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -158,12 +166,33 @@ class Store:
 
     # ------------------------------------------------------------ users and sessions
 
-    def create_user(self, username: str, password: str, display_name: str | None = None) -> None:
+    def create_user(
+        self, username: str, password: str, display_name: str | None = None, *, admin: bool = False
+    ) -> None:
         with self.tx() as db:
             db.execute(
-                "INSERT INTO users (username, display_name, pw_hash, created_at) VALUES (?,?,?,?)",
-                (username, display_name or username, hash_password(password), _now()),
+                "INSERT INTO users (username, display_name, pw_hash, created_at, admin) VALUES (?,?,?,?,?)",
+                (username, display_name or username, hash_password(password), _now(), 1 if admin else 0),
             )
+
+    def set_admin(self, username: str, admin: bool) -> None:
+        with self.tx() as db:
+            db.execute("UPDATE users SET admin=? WHERE username=?", (1 if admin else 0, username))
+
+    def ensure_dev_user(self) -> str:
+        """Make the practice account an admin.
+
+        Creates dev/dev when the database has no accounts yet. If dev already
+        exists, marks that account as an admin. Returns "created", "marked",
+        or "absent" when other accounts exist and there is no dev account.
+        """
+        if self.user_count() == 0:
+            self.create_user("dev", "dev", "Dev Advisor", admin=True)
+            return "created"
+        if self.has_user("dev"):
+            self.set_admin("dev", True)
+            return "marked"
+        return "absent"
 
     def user_count(self) -> int:
         with self.lock:
@@ -192,13 +221,13 @@ class Store:
             return None
         with self.lock:
             row = self.db.execute(
-                "SELECT u.username, u.display_name, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id "
-                "WHERE s.token=?",
+                "SELECT u.username, u.display_name, u.admin, s.expires_at FROM sessions s "
+                "JOIN users u ON u.id=s.user_id WHERE s.token=?",
                 (token,),
             ).fetchone()
         if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now():
             return None
-        return {"username": row["username"], "display_name": row["display_name"]}
+        return {"username": row["username"], "display_name": row["display_name"], "admin": bool(row["admin"])}
 
     def logout(self, token: str) -> None:
         with self.tx() as db:

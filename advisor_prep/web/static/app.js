@@ -1,4 +1,4 @@
-/* Advisor Prep front end. Plain JavaScript, no build step, nothing stored in the browser. */
+/* Open P2P web front end. The Python package is still advisor-prep. Plain JavaScript, no build step. */
 "use strict";
 
 const app = document.getElementById("app");
@@ -68,6 +68,10 @@ class ApiError extends Error {
 
 async function api(path, opts = {}) {
   const init = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  if ((init.method || "GET").toUpperCase() !== "GET") {
+    // The server requires this on update actions so a form on another site cannot post them.
+    init.headers["X-Open-P2P"] = "1";
+  }
   if (opts.body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(opts.body);
@@ -660,8 +664,8 @@ function renderLogin() {
   document.getElementById("topbar").hidden = true;
   app.innerHTML = `<div class="login">
     <div class="login-brand">
-      <img class="login-logo" src="/static/icon.svg" alt="">
-      <h1>Advisor Prep</h1>
+      <img class="login-logo" src="/static/icon.svg" alt="Open P2P">
+      <h1>Open P2P</h1>
     </div>
     <p class="muted" style="margin-bottom:16px">Physician advisor secondary review and peer-to-peer preparation</p>
     <form class="card" id="login-form">
@@ -728,6 +732,8 @@ async function ensureConfig(force = false) {
     badge.textContent = c.model_label || (c.extractor === "llm" ? "AI active" : "Offline baseline");
     badge.classList.toggle("live", c.extractor === "llm");
   }
+  const updateBadge = document.getElementById("update-badge");
+  if (updateBadge) updateBadge.hidden = !c.update_available;
   return c;
 }
 
@@ -787,6 +793,13 @@ async function renderQueue() {
 }
 
 let pollTimer = null;
+let updateTimer = null;
+function stopUpdateWatch() {
+  if (updateTimer) {
+    clearInterval(updateTimer);
+    updateTimer = null;
+  }
+}
 function schedulePoll(fn, hash) {
   clearTimeout(pollTimer);
   pollTimer = setTimeout(() => {
@@ -935,7 +948,7 @@ async function renderNew() {
     } catch (ex) {
       const fallback =
         ex instanceof TypeError
-          ? "Could not reach the Advisor Prep server. Make sure the app is still running and try again."
+          ? "Could not reach the Open P2P server. Make sure the app is still running and try again."
           : "Could not load the chart. Please check your settings and try again.";
       err.textContent = (ex && ex.message && !(ex instanceof TypeError)) ? ex.message : fallback;
       err.hidden = false;
@@ -1528,7 +1541,11 @@ async function renderRecords(tab = "access") {
 async function renderSettings() {
   await ensureConfig();
   setNav("settings");
-  const [s, fhir] = await Promise.all([api("/api/settings/model"), api("/api/settings/fhir")]);
+  const [s, fhir, updates] = await Promise.all([
+    api("/api/settings/model"),
+    api("/api/settings/fhir"),
+    api("/api/settings/updates"),
+  ]);
   let selectedMode = s.extractor === "llm" ? s.provider || "custom" : "heuristic";
   let hasSavedKey = Boolean(s.has_api_key);
 
@@ -1564,9 +1581,45 @@ async function renderSettings() {
   app.innerHTML = `
     <div class="pagehead">
       <h1>Settings</h1>
-      <span class="sub">Choose appearance and where the AI model runs. Changes take effect right away — no restart needed.</span>
+      <span class="sub">Choose appearance, where the AI model runs, and whether this server looks for updates.</span>
     </div>
     <div class="settings-wrap">
+      <section class="card" id="update-card" data-testid="update-settings">
+        <div class="row" style="margin-bottom:6px">
+          <h2>Updates</h2>
+          <span class="pill" id="update-pill">Not checked yet</span>
+        </div>
+        <p class="small muted" style="margin-bottom:12px">
+          Open P2P can look for a newer published copy of itself. The daily look never installs anything.
+          An admin has to press Update now, which downloads the new copy, installs it, and restarts this server.
+        </p>
+        <dl class="update-facts">
+          <div><dt>This copy</dt><dd id="update-current">…</dd></div>
+          <div><dt>Latest published</dt><dd id="update-latest">Not checked yet</dd></div>
+        </dl>
+        <p class="help" id="update-message"></p>
+        <form id="update-form">
+          <div class="checks" style="margin:12px 0">
+            <label><input type="checkbox" id="update-auto"> Check for updates once a day</label>
+          </div>
+          <div class="field">
+            <label for="update-repo">GitHub repository</label>
+            <input type="text" id="update-repo" autocomplete="off" spellcheck="false" maxlength="140">
+            <div class="help">Public repository, written as owner/name. The usual value is SaltShaker87/Open-P2P. No token is sent.</div>
+          </div>
+          <div class="row">
+            <button class="btn" type="submit" id="update-save">Save update settings</button>
+            <button class="btn" type="button" id="update-check">Check now</button>
+            <button class="btn primary" type="button" id="update-apply">Update now</button>
+          </div>
+        </form>
+        <p class="small muted" id="update-admin-note" hidden style="margin-top:10px">
+          Only an admin can check or install updates. In practice mode the dev account is an admin.
+        </p>
+        <div class="status-box" id="update-status" data-testid="update-status" hidden></div>
+        <pre class="update-log" id="update-log" data-testid="update-log" hidden></pre>
+      </section>
+
       <section class="card" data-testid="appearance-settings">
         <h2 style="margin-bottom:4px">Appearance</h2>
         <p class="small muted" style="margin-bottom:12px">
@@ -1701,6 +1754,7 @@ async function renderSettings() {
   app.querySelectorAll("[data-theme-choice]").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
   });
+  wireUpdates(updates);
 
   const statusBox = document.getElementById("model-status");
   const showStatus = (kind, msg, busy = false) => {
@@ -1896,8 +1950,161 @@ async function renderSettings() {
 
 // ------------------------------------------------------------------ router
 
+function paintUpdate(view) {
+  const pill = document.getElementById("update-pill");
+  const current = document.getElementById("update-current");
+  const latest = document.getElementById("update-latest");
+  const message = document.getElementById("update-message");
+  const log = document.getElementById("update-log");
+  if (!pill || !view) return;
+  const working = view.state === "checking" || view.state === "updating" || view.state === "restarting";
+  if (!view.checked_at) {
+    pill.textContent = "Not checked yet";
+    pill.className = "pill";
+  } else if (working) {
+    pill.textContent = view.state === "restarting" ? "Restarting" : "Working";
+    pill.className = "pill building";
+  } else if (view.state === "failed" || view.state === "refused") {
+    pill.textContent = "Needs attention";
+    pill.className = "pill error";
+  } else if (view.update_available) {
+    pill.textContent = "Update available";
+    pill.className = "pill building";
+  } else {
+    pill.textContent = "Up to date";
+    pill.className = "pill ready";
+  }
+  current.textContent = (view.current && view.current.summary) || "Unknown";
+  latest.textContent = (view.latest && view.latest.summary) || (view.checked_at ? "Nothing newer to show" : "Not checked yet");
+  message.textContent = view.message || "";
+  const lines = (view.log || []).map((line) => `${line.ts ? `${line.ts} ` : ""}${line.message}`);
+  log.hidden = lines.length === 0;
+  log.textContent = lines.join("\n");
+  const admin = Boolean(view.admin);
+  document.getElementById("update-auto").disabled = !admin || working;
+  document.getElementById("update-repo").disabled = !admin || working;
+  document.getElementById("update-save").disabled = !admin || working;
+  document.getElementById("update-check").disabled = !admin || working;
+  const canApply = admin && view.update_available && !working;
+  document.getElementById("update-apply").disabled = !canApply;
+  document.getElementById("update-admin-note").hidden = admin;
+  const badge = document.getElementById("update-badge");
+  if (badge) badge.hidden = !view.update_available;
+}
+
+function showUpdateStatus(kind, msg, busy = false) {
+  const box = document.getElementById("update-status");
+  if (!box) return;
+  box.className = `status-box ${kind}`;
+  box.innerHTML = busy
+    ? `<span class="loading-inline"><span class="spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span>`
+    : esc(msg);
+  box.hidden = false;
+}
+
+function watchUpdate() {
+  stopUpdateWatch();
+  let sawDown = false;
+  const started = Date.now();
+  updateTimer = setInterval(async () => {
+    let view = null;
+    try {
+      view = await api("/api/settings/updates");
+    } catch {
+      sawDown = true;
+      if (Date.now() - started > 45000) {
+        stopUpdateWatch();
+        showUpdateStatus("err", "The server did not come back. Refresh this page in a moment.");
+      } else {
+        showUpdateStatus("info", "The server is restarting…", true);
+      }
+      return;
+    }
+    paintUpdate(view);
+    if (view.state === "restarting" || sawDown) {
+      try {
+        const health = await fetch("/api/health", { cache: "no-store" });
+        if (health.ok && sawDown) {
+          stopUpdateWatch();
+          location.reload();
+          return;
+        }
+        if (!health.ok) sawDown = true;
+      } catch {
+        sawDown = true;
+      }
+      showUpdateStatus("info", "The server is restarting. This page will reload when it is back.", true);
+      return;
+    }
+    if (view.state === "failed" || view.state === "refused") {
+      stopUpdateWatch();
+      showUpdateStatus("err", view.message || "The update did not finish.");
+      return;
+    }
+    if (view.state === "idle") stopUpdateWatch();
+  }, 700);
+}
+
+function wireUpdates(initial) {
+  stopUpdateWatch();
+  const auto = document.getElementById("update-auto");
+  const repo = document.getElementById("update-repo");
+  auto.checked = Boolean(initial.auto_check);
+  repo.value = initial.repo || initial.default_repo || "";
+  paintUpdate(initial);
+  if (initial.error || initial.state === "failed" || initial.state === "refused") {
+    showUpdateStatus("err", initial.message);
+  }
+
+  document.getElementById("update-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showUpdateStatus("info", "Saving…", true);
+    try {
+      const saved = await api("/api/settings/updates", {
+        method: "PUT",
+        body: { auto_check: auto.checked, repo: repo.value.trim() },
+      });
+      paintUpdate(saved);
+      showUpdateStatus("ok", "Update settings saved. The daily check only looks — it never installs.");
+      toast("Update settings saved");
+    } catch (ex) {
+      showUpdateStatus("err", ex.message);
+    }
+  });
+
+  document.getElementById("update-check").addEventListener("click", async () => {
+    showUpdateStatus("info", "Asking GitHub for the latest published version…", true);
+    try {
+      const view = await api("/api/settings/updates/check", { method: "POST" });
+      paintUpdate(view);
+      showUpdateStatus(view.update_available ? "info" : view.error ? "err" : "ok", view.message || "Check finished.");
+      await ensureConfig(true);
+    } catch (ex) {
+      showUpdateStatus("err", ex.message);
+    }
+  });
+
+  document.getElementById("update-apply").addEventListener("click", async () => {
+    if (!window.confirm("Install the published update and restart this server?")) return;
+    showUpdateStatus("info", "Starting the update…", true);
+    try {
+      const view = await api("/api/settings/updates/apply", { method: "POST" });
+      paintUpdate(view);
+      showUpdateStatus("info", "Working. This page will show each step.", true);
+      watchUpdate();
+    } catch (ex) {
+      showUpdateStatus("err", ex.message);
+    }
+  });
+
+  if (initial.state === "updating" || initial.state === "restarting" || initial.state === "checking") {
+    watchUpdate();
+  }
+}
+
 async function route() {
   clearTimeout(pollTimer);
+  stopUpdateWatch();
   if (dialog.open) dialog.close();
   const hash = location.hash || "#/queue";
   const parts = hash.replace(/^#\//, "").split("/");

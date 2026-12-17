@@ -1,5 +1,7 @@
 # Advisor Prep
 
+The pages, titles, and header say **Open P2P**, so this copy is easy to tell apart from the older Advisor Prep app running beside it. The command you type is still `advisor-prep`.
+
 Prepares a physician advisor for **secondary reviews** and **peer-to-peer (P2P) calls** from one set of
 checked chart facts. Built from the v1 spec in [docs/SPEC.md](docs/SPEC.md). Clinical scores are described in
 [docs/SCORES.md](docs/SCORES.md) and the Medicare evidence map in [docs/MEDICARE_MAP.md](docs/MEDICARE_MAP.md).
@@ -61,6 +63,52 @@ uv run ruff check . && uv run ruff format --check .
 ```bash
 npm install && npm run lint
 ```
+
+## Releases and updating
+
+Settings → **Updates** looks for a newer copy of this app. Once a day (on by default) it asks GitHub whether [SaltShaker87/Open-P2P](https://github.com/SaltShaker87/Open-P2P) has something newer. That daily look **only checks**. It never installs. When it finds something newer, the header shows **Update available**.
+
+An admin can change the GitHub repository on that card (`owner/name`). The check uses the public GitHub API and does not send a token. Turn the daily check off on the same card if you do not want it.
+
+What it compares:
+
+1. This copy: the package version (from `pyproject.toml`, currently `0.1.0`) and, when this folder is a git checkout, the git commit.
+2. The latest GitHub Release.
+3. If no release has been published yet, the highest version tag, such as `v0.2.0`. The page says “No releases published yet.”
+4. If there is no version tag either, the latest commit on the branch `main`. An update is offered only when that commit is different from the one running now.
+
+**Update now** is only for an admin. The practice account `dev` counts when the server was started with `--dev-user`. You can also mark an account with `advisor-prep create-user <name> --admin`.
+
+Update now:
+
+1. Stops immediately if this folder is not a git checkout, or if git shows changes that are not committed. The running version is left as it is.
+2. Downloads the published commit and checks it out.
+3. Runs `uv sync --frozen`, so the libraries match the lockfile that was published with that commit.
+4. If that install fails, checks the previous commit back out, installs that lockfile again, and does **not** restart. The old version keeps running.
+5. If the install works, the server restarts itself by running the same command that started it. In tmux that replaces the process in the same window, so the session stays open and the new code is the one being served.
+
+Start it in tmux from the clone (on the Spark that is `~/open-p2p`):
+
+```bash
+uv run advisor-prep serve --host <ip> --port 8400 --dev-user
+```
+
+The restart only works when the app is that process. If it cannot re-run the command, the new code is already in the folder: stop the server and run the same command again.
+
+The buttons send a header (`X-Open-P2P`) that a page on another website cannot attach, and the sign-in cookie is not sent to other sites.
+
+### Publishing a release
+
+On the commit you want the running copy to install, from a machine that can push to GitHub:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Then on GitHub: **Releases → Draft a new release → choose the tag `v0.2.0` → Publish release**. Set the `version` in `pyproject.toml` to the same number (`0.2.0` for a tag `v0.2.0`) before you tag, so the page can tell which one is newer.
+
+Until the first release exists, Update now still has something to find: the newest version tag, or the latest commit on `main` if there is no tag either.
 
 ## Screens
 

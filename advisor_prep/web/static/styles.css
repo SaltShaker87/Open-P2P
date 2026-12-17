@@ -207,6 +207,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ai-badge:hover { background: rgba(255, 255, 255, 0.24); color: var(--topbar-ink); }
 .ai-badge.live { background: var(--strong-bg); color: var(--strong-ink); }
 .ai-badge:empty { display: none; }
+.update-badge {
+  font-size: 12px; font-weight: 700; text-decoration: none;
+  background: var(--mode-bg); color: var(--mode-ink); padding: 3px 9px; border-radius: 999px;
+  white-space: nowrap;
+}
+.update-badge:hover { filter: brightness(0.95); }
 .spacer { flex: 1; }
 .who { color: var(--topbar-muted); font-size: 14px; white-space: nowrap; }
 .topbar .link { color: var(--topbar-ink); white-space: nowrap; }
@@ -597,6 +603,15 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
 .settings-adv { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .settings-adv summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--muted); }
 .settings-adv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.update-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.update-facts div { background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.update-facts dt { font-size: 12px; color: var(--muted); }
+.update-facts dd { margin: 2px 0 0; font-weight: 700; }
+.update-log {
+  margin-top: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap;
+  font-family: var(--mono); font-size: 12px; background: var(--surface-subtle);
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px;
+}
 .sandbox-picks { margin-bottom: 10px; }
 .sandbox-picks-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 4px; }
 .cert-box {
@@ -618,13 +633,13 @@ mark { background: var(--mark-bg); color: var(--mark-ink); padding: 1px 0; }
   .topbar nav a { padding: 5px 7px; font-size: 14px; }
   .brand { gap: 6px; font-size: 15px; }
   .brand-icon { width: 24px; height: 24px; }
-  .mode, .ai-badge { font-size: 11px; padding: 2px 7px; }
+  .mode, .ai-badge, .update-badge { font-size: 11px; padding: 2px 7px; }
   .theme-switcher button { padding: 3px 6px; font-size: 11px; }
   .who { font-size: 13px; }
 }
 
 @media (max-width: 1000px) {
-  .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid, .theme-options { grid-template-columns: 1fr; }
+  .cols, .cols3, .casehead, .call-layout, .compare, .form-grid, .provider-options, .settings-adv-grid, .theme-options, .update-facts { grid-template-columns: 1fr; }
   main { padding: 14px; }
 }
 

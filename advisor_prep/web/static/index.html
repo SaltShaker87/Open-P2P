@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Advisor Prep</title>
+  <title>Open P2P</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
   <script>
@@ -19,7 +19,7 @@
 </head>
 <body>
   <header class="topbar" id="topbar" hidden>
-    <a class="brand" href="#/queue"><img class="brand-icon" src="/static/icon.svg" alt=""><span>Advisor Prep</span></a>
+    <a class="brand" href="#/queue"><img class="brand-icon" src="/static/icon.svg" alt="Open P2P"><span>Open P2P</span></a>
     <nav>
       <a href="#/queue" data-nav="queue">Queue</a>
       <a href="#/new" data-nav="new">New case</a>
@@ -27,6 +27,7 @@
       <a href="#/settings" data-nav="settings">Settings</a>
     </nav>
     <span class="mode" id="mode-banner"></span>
+    <a class="update-badge" id="update-badge" href="#/settings" data-testid="update-badge" hidden>Update available</a>
     <a class="ai-badge" id="ai-badge" href="#/settings" data-testid="ai-badge" title="Configure AI model connection"></a>
     <span class="spacer"></span>
     <div class="theme-switcher" role="group" aria-label="Color theme" data-testid="theme-switcher">

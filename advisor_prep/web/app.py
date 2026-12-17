@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -66,10 +67,13 @@ from advisor_prep.search import search
 from advisor_prep.storage import Store
 from advisor_prep.textutil import find_quote
 from advisor_prep.timeline import hospital_day
+from advisor_prep.updates import UpdateCoordinator, UpdateError, UpdateRefused, UpdateService
 from advisor_prep.worker import BriefWorker, effective_settings, make_extractor
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "ap_session"
+# Browsers will not attach this header to a form posted from another site.
+CSRF_HEADER = "x-open-p2p"
 
 
 class LoginBody(BaseModel):
@@ -140,6 +144,11 @@ class FhirSettingsBody(BaseModel):
     token_url: str = ""
 
 
+class UpdateSettingsBody(BaseModel):
+    auto_check: bool
+    repo: str = Field(min_length=1, max_length=140)
+
+
 def _model_label(cur: Settings) -> str:
     if cur.extractor != "llm":
         return "Offline baseline"
@@ -203,6 +212,8 @@ def create_app(
     start_background: bool = True,
     llm_transport: Any = None,
     fhir_transport: Any = None,
+    update_service: UpdateService | None = None,
+    check_updates: bool | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     store = store or Store(settings.resolved_db_path())
@@ -221,18 +232,25 @@ def create_app(
     factory = extractor_factory or default_extractor
     worker = BriefWorker(store, settings, factory, sync=sync_build)
     engine = RuleEngine()
+    updates = UpdateCoordinator(store, settings, update_service or UpdateService(ROOT))
+    if check_updates is None:
+        check_updates = start_background
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if start_background:
             worker.start()
             threading.Thread(target=_retention_loop, args=(store, settings), daemon=True, name="retention").start()
+        if check_updates:
+            updates.start_daily()
         yield
+        updates.stop_daily()
 
-    app = FastAPI(title="Advisor Prep", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Open P2P", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.store = store
     app.state.settings = settings
     app.state.worker = worker
+    app.state.updates = updates
 
     @app.middleware("http")
     async def no_store(request: Request, call_next: Callable[[Request], Any]) -> Response:
@@ -249,6 +267,26 @@ def create_app(
         if not u:
             raise HTTPException(401, "Sign in required")
         return u
+
+    def require_admin(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        if not u.get("admin"):
+            raise HTTPException(
+                403,
+                "Only an admin can do that. In practice mode, sign in as dev (the server was started with --dev-user).",
+            )
+        return u
+
+    def require_csrf(request: Request) -> None:
+        """Block a cross-site form post. The sign-in cookie is also SameSite=strict."""
+        if request.headers.get(CSRF_HEADER) != "1":
+            raise HTTPException(403, "Reload the page and try again. This action has to come from the Open P2P page.")
+        origin = request.headers.get("origin")
+        if origin is None:
+            return
+        parsed = urlparse(origin)
+        host = request.headers.get("host")
+        if parsed.scheme not in {"http", "https"} or not host or parsed.netloc != host:
+            raise HTTPException(403, "This action was blocked because it did not come from this server.")
 
     def load(case_id: str) -> tuple[dict[str, Any], ChartBundle, Brief | None]:
         row = store.get_case(case_id)
@@ -341,6 +379,7 @@ def create_app(
             "testset": list_testset() if dev else [],
             "ai_presets": list_presets(),
             "p2p_ai_presets": list_p2p_presets(),
+            "update_available": bool(updates.view()["update_available"]),
         }
 
     # ------------------------------------------------------------ settings
@@ -512,6 +551,43 @@ def create_app(
             raise HTTPException(403, str(e)) from e
         sample = SANDBOX_PATIENTS[0]["id"] if settings.synthetic_only else None
         return gatherer.test_connection(sample_patient_id=sample)
+
+    def _update_view(u: dict[str, Any]) -> dict[str, Any]:
+        payload = updates.view()
+        payload["admin"] = bool(u.get("admin"))
+        return payload
+
+    @app.get("/api/settings/updates")
+    def get_updates(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        return _update_view(u)
+
+    @app.put("/api/settings/updates")
+    def save_updates(
+        body: UpdateSettingsBody, request: Request, u: dict[str, Any] = Depends(require_admin)
+    ) -> dict[str, Any]:
+        require_csrf(request)
+        try:
+            return {**updates.save_prefs(body.auto_check, body.repo, u["username"]), "admin": True}
+        except UpdateError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/settings/updates/check")
+    def check_updates_now(request: Request, u: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        require_csrf(request)
+        try:
+            updates.check(u["username"])
+        except UpdateRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return _update_view(u)
+
+    @app.post("/api/settings/updates/apply")
+    def apply_update(request: Request, u: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        """Install the latest published commit. The body is ignored: the commit comes from GitHub."""
+        require_csrf(request)
+        if not updates.start_apply(u["username"]):
+            raise HTTPException(409, "An update is already running.")
+        store.log_access(u["username"], None, "update install")
+        return _update_view(u)
 
     # ------------------------------------------------------------ queue
 

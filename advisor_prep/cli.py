@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     u = sub.add_parser("create-user", help="Create a sign-in account")
     u.add_argument("username")
     u.add_argument("--name", help="Display name")
+    u.add_argument("--admin", action="store_true", help="Let this account install updates from Settings")
 
     e = sub.add_parser("eval", help="Run the synthetic test set and report metrics")
     e.add_argument("--extractor", choices=["heuristic", "llm"], default=None)
@@ -63,8 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             if not settings.synthetic_only:
                 print("--dev-user is refused in real-data mode", file=sys.stderr)
                 return 2
-            if store.user_count() == 0:
-                store.create_user("dev", "dev", "Dev Advisor")
+            if store.ensure_dev_user() == "created":
                 print("Created user dev / dev (synthetic mode only)")
         uvicorn.run(create_app(settings, store), host=args.host or settings.host, port=args.port or settings.port)
         return 0
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(pw) < 10:
             print("Use at least 10 characters.", file=sys.stderr)
             return 2
-        Store(settings.resolved_db_path()).create_user(args.username, pw, args.name)
+        Store(settings.resolved_db_path()).create_user(args.username, pw, args.name, admin=args.admin)
         print(f"Created {args.username}")
         return 0
 

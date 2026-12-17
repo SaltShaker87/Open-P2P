@@ -29,11 +29,13 @@ RUN printf '%s\n' '#!/bin/sh' 'export PYTHONPATH=/opt/advisor-prep' \
       'exec /opt/advisor-prep/venv/bin/python3.12 -c "import sys; from advisor_prep.cli import main; sys.exit(main())" "$@"' \
       > /usr/local/bin/advisor-prep \
  && chmod 0755 /usr/local/bin/advisor-prep \
+ && rm -f /sandbox/.profile /sandbox/.bashrc /sandbox/.bash_logout \
  && mkdir -p /sandbox/input /sandbox/output \
  && cp -r /opt/advisor-prep/fixtures/fhir/. /sandbox/input/ \
  && chown -R root:root /opt/advisor-prep /sandbox/input \
  && chown sandbox:sandbox /sandbox /sandbox/output
 
+# No shell dotfiles in HOME: Landlock hides /sandbox, so a login shell would print "/sandbox/.profile: Permission denied".
 USER 1000:1000
 WORKDIR /sandbox
 CMD ["/bin/bash"]

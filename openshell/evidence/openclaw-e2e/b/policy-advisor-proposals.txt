@@ -1,0 +1,13 @@
+Network Rules:  (version 1, 1 chunk)
+
+  Chunk: cd57e0f0-1383-49aa-9a67-25a7e142e716
+  Status: pending
+  Rule: allow_example_invalid_443
+  Binary: /usr/bin/curl
+  Confidence: 65%
+  Rationale: Allow curl to connect to example.invalid:443 (HTTPS).
+  Prover: prover: no new findings
+  Candidate: 60ba88ed531a
+  Endpoints: example.invalid:443 [L4, no HTTP method/path filter]
+  Binaries: /usr/bin/curl
+

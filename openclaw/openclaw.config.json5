@@ -1,10 +1,28 @@
-// Open P2P OpenClaw config (no secrets). Run with:  openclaw --profile p2p ...
-// Model provider (llama-server :8410 or mock-model :8411) is added in a later step.
+// Open P2P OpenClaw config (no secrets). Applied by demo/run-demo.sh via: openclaw --profile p2p config patch
+// Model: scripted mock on 127.0.0.1:8411. The real llama-server (8410) is added later.
 {
   gateway: { mode: "local", port: 18789, bind: "loopback" },
   agents: {
     defaults: {
+      model: { primary: "mock/mock-clean" },
       sandbox: { mode: "all", backend: "openshell", scope: "session", workspaceAccess: "rw" },
+    },
+  },
+  models: {
+    mode: "merge",
+    providers: {
+      mock: {
+        baseUrl: "http://127.0.0.1:8411/v1",
+        apiKey: "mock-local",
+        api: "openai-completions",
+        timeoutSeconds: 120,
+        models: [
+          { id: "mock-clean", name: "Mock (clean)", reasoning: false, input: ["text"], contextWindow: 32000, maxTokens: 2048,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsTools: true } },
+          { id: "mock-injected", name: "Mock (gullible)", reasoning: false, input: ["text"], contextWindow: 32000, maxTokens: 2048,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsTools: true } },
+        ],
+      },
     },
   },
   plugins: {
@@ -12,10 +30,12 @@
       openshell: {
         enabled: true,
         config: {
-          from: "open-p2p-sandbox:0.1",       // local image built from openshell/Dockerfile
-          mode: "remote",                     // the sandbox is the source of truth
-          gateway: "p2p",                     // OpenShell gateway registered with: openshell gateway add ... --name p2p
-          policy: "~/open-p2p/openshell/policy.yaml", // must be owned by the operator and not group/world-writable
+          from: "open-p2p-sandbox:0.1",
+          mode: "remote",
+          remoteWorkspaceDir: "/sandbox/output/workspace", // the only writable place under /sandbox
+          remoteAgentWorkspaceDir: "/sandbox/output/agent",
+          gateway: "p2p",
+          policy: "~/open-p2p/openshell/policy.yaml", // operator-owned; no group/world-writable parent directory
           autoProviders: false,
           timeoutSeconds: 180,
         },

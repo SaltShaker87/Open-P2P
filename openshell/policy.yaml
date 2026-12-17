@@ -1,0 +1,35 @@
+# Open P2P sandbox policy (OpenShell v0.1.x). Default-deny network, tight filesystem.
+# Validate:  openshell policy lint openshell/policy.yaml
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /etc
+    - /opt/advisor-prep
+    - /sandbox/input
+  read_write:
+    - /sandbox/output
+    - /tmp
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+
+# Everything not listed here is denied. The one optional allow-rule shows that allow-lists work:
+# read-only (GET/HEAD) access to Epic's public FHIR sandbox, and only for the Python interpreter.
+network_policies:
+  epic_fhir_sandbox_readonly:
+    endpoints:
+      - host: fhir.epic.com
+        port: 443
+        protocol: rest
+        access: read-only
+        enforcement: enforce
+    binaries:
+      - path: /usr/bin/python3.12

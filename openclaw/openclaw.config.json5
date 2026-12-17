@@ -1,0 +1,25 @@
+// Open P2P OpenClaw config (no secrets). Run with:  openclaw --profile p2p ...
+// Model provider (llama-server :8410 or mock-model :8411) is added in a later step.
+{
+  gateway: { mode: "local", port: 18789, bind: "loopback" },
+  agents: {
+    defaults: {
+      sandbox: { mode: "all", backend: "openshell", scope: "session", workspaceAccess: "rw" },
+    },
+  },
+  plugins: {
+    entries: {
+      openshell: {
+        enabled: true,
+        config: {
+          from: "open-p2p-sandbox:0.1",       // local image built from openshell/Dockerfile
+          mode: "remote",                     // the sandbox is the source of truth
+          gateway: "p2p",                     // OpenShell gateway registered with: openshell gateway add ... --name p2p
+          policy: "~/open-p2p/openshell/policy.yaml", // must be owned by the operator and not group/world-writable
+          autoProviders: false,
+          timeoutSeconds: 180,
+        },
+      },
+    },
+  },
+}

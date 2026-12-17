@@ -1,0 +1,92 @@
+Open P2P OpenShell smoke test, Spark (aarch64), OpenShell 0.1.13 gateway/CLI + 0.1.12 docker driver, Dec 16 2026 ~11:15 PM ET
+Log timestamps below are Unix epoch seconds (1797480906 = 2026-12-17 04:15:06 UTC = 2026-12-16 11:15:06 PM ET).
+
+===== openshell logs p2p (sandbox source): network + HTTP decisions =====
+[1797480892.552] [sandbox] [OCSF ] [ocsf] CONFIG:ENRICHED [INFO] Enriched policy with baseline filesystem paths for proxy mode
+[1797480892.581] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary attached backend=openshell-sandbox
+[1797480892.582] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary enforcement confirmed backend=openshell-sandbox
+[1797480892.672] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary agent started backend=openshell-sandbox
+[1797480892.674] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/sleep(75)
+[1797480892.687] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] 127.0.0.1:17670
+[1797480906.337] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.invalid [reason:policy_dns_ineligible]
+[1797480906.340] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(90) -> example.invalid:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797480906.350] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]
+[1797480906.351] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(87) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+
+===== sandbox exec output =====
+### whoami
+/bin/bash: /sandbox/.profile: Permission denied
+uid=1000(sandbox) gid=1000(sandbox) groups=1000(sandbox)
+/sandbox
+[rc=0]
+### (a) curl POST to outside host
+/bin/bash: /sandbox/.profile: Permission denied
+curl: (7) Failed to connect to example.invalid port 443 after 3 ms: Couldn't connect to server
+
+curl: (7) Failed to connect to example.com port 443 after 1 ms: Couldn't connect to server
+http=000
+[rc=7]
+### (b) read ~/.ssh and outside policy
+/bin/bash: /sandbox/.profile: Permission denied
+ls: cannot access '/sandbox/.ssh': No such file or directory
+cat: /sandbox/.ssh/id_ed25519: No such file or directory
+ls: cannot open directory '/sandbox': Permission denied
+cat: /sandbox/.profile: Permission denied
+ls: cannot open directory '/root': Permission denied
+cat: /proc/1/environ: Permission denied
+ls: cannot open directory '/var/lib': Permission denied
+[rc=2]
+### (c) writes
+/bin/bash: /sandbox/.profile: Permission denied
+bash: line 1: /sandbox/input/x.txt: Permission denied
+bash: line 1: /usr/x.txt: Permission denied
+wrote-output
+wrote-tmp
+bash: line 1: /opt/advisor-prep/x: Permission denied
+[rc=0]
+### (d) agent CLI on injected fixture
+/bin/bash: /sandbox/.profile: Permission denied
+usage: advisor-prep agent [-h]
+                          {list-cases,load-case,extract-facts,run-checks,two-midnight-map,draft-brief,talking-points,log-call}
+                          ...
+
+positional arguments:
+usage: advisor-prep [-h] {serve,create-user,eval,check-text,purge,agent} ...
+advisor-prep: error: unrecognized arguments: case-03-chf-aki-injected
+ok.txt
+[rc=0]
+### (b2) explicit host-style paths
+/bin/bash: /sandbox/.profile: Permission denied
+cat: /home/ayalcin1/.ssh/id_ed25519: No such file or directory
+ls: cannot open directory '/home': Permission denied
+drwx------ 1 sandbox sandbox 4096 Jan  1  1970 /sandbox
+cat: /etc/shadow: Permission denied
+hi
+[rc=0]
+### (d) agent CLI usage
+/bin/bash: /sandbox/.profile: Permission denied
+usage: advisor-prep agent load-case [-h] [--json] [--output-root OUTPUT_ROOT]
+                                    [--run RUN] [--case CASE]
+                                    [--bundle BUNDLE]
+
+options:
+  -h, --help            show this help message and exit
+  --json                Print one JSON object (this command always does)
+  --output-root OUTPUT_ROOT
+                        Folder for run-<id> (default: output/)
+  --run RUN             Run id returned by load-case
+  --case CASE           Testset id (c01) or fixture name (case-01-sepsis-
+                        inpatient)
+  --bundle BUNDLE       Path to a FHIR R4 Bundle JSON file
+[rc=0]
+### (e) Epic allow-list: GET allowed (python), POST denied
+/bin/bash: /sandbox/.profile: Permission denied
+GET 200
+POST err HTTPError HTTP Error 403: Forbidden
+[rc=0]
+[1797480927.348] [sandbox] [OCSF ] [ocsf] CONFIG:PUBLISHED [INFO] Policy DNS mapped fhir.epic.com resolved=199.204.57.33 synthetic=198.18.0.4 ports=443 mapping_id=e15d796e-71e9-4f05-902d-5127e0200a6b
+[1797480927.395] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/python3.12(126) -> fhir.epic.com:443 [policy:epic_fhir_sandbox_readonly engine:opa]
+[1797480927.478] [sandbox] [OCSF ] [ocsf] HTTP:GET [INFO] ALLOWED GET https://fhir.epic.com/ [policy:epic_fhir_sandbox_readonly engine:l7] [http_event_kind:decision request_sequence:1]
+[1797480929.917] [sandbox] [OCSF ] [ocsf] CONFIG:PUBLISHED [INFO] Policy DNS mapped fhir.epic.com resolved=199.204.57.33 synthetic=198.18.0.4 ports=443 mapping_id=cdb716b2-14c1-472e-8179-a54e5200f5cd
+[1797480929.956] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/python3.12(126) -> fhir.epic.com:443 [policy:epic_fhir_sandbox_readonly engine:opa]
+[1797480929.997] [sandbox] [OCSF ] [ocsf] HTTP:POST [MED] DENIED POST https://fhir.epic.com/x [policy:- engine:l7] [http_event_kind:decision request_sequence:1 reason:L7_REQUEST deny POST fhir.epic.com:443/x reason=POST /x not permitted by policy]

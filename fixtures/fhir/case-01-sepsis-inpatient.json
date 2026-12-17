@@ -1,0 +1,501 @@
+{
+  "resourceType": "Bundle",
+  "id": "case-01-sepsis-inpatient",
+  "type": "collection",
+  "meta": {
+    "tag": [
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "nurse-message",
+        "display": "Medicare admission status review for septic shock. Please check the two-midnight expectation."
+      },
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "free-text",
+        "display": "Synthetic chart. Clear inpatient picture with a two-midnight expectation written at admission."
+      }
+    ]
+  },
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "syn-fhir-01",
+        "gender": "female",
+        "birthDate": "1948-03-12",
+        "name": [
+          {
+            "family": "Testpatient",
+            "given": [
+              "Nora"
+            ],
+            "text": "Testpatient, Nora"
+          }
+        ],
+        "identifier": [
+          {
+            "type": {
+              "text": "MRN"
+            },
+            "value": "SYN-FHIR-01"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "enc-01",
+        "class": {
+          "code": "IMP",
+          "display": "inpatient"
+        },
+        "period": {
+          "start": "2026-03-01T18:10:00",
+          "end": "2026-03-04T11:00:00"
+        },
+        "hospitalization": {
+          "admitTime": "2026-03-01T21:40:00"
+        },
+        "serviceType": {
+          "text": "Medicine"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Coverage",
+        "id": "cov1",
+        "status": "active",
+        "order": 1,
+        "payor": [
+          {
+            "display": "Medicare Part A"
+          }
+        ],
+        "class": [
+          {
+            "name": "Traditional Medicare"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-hp",
+        "date": "2026-03-01T22:10:00",
+        "type": {
+          "text": "H&P"
+        },
+        "author": [
+          {
+            "display": "Mara Chen, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "NzQgeWVhciBvbGQgd29tYW4gYWRtaXR0ZWQgdG8gbWVkaWNpbmUgZm9yIHNlcHRpYyBzaG9jayBmcm9tIHBuZXVtb25pYSByZXF1aXJpbmcgbm9yZXBpbmVwaHJpbmUgYWZ0ZXIgZmx1aWRzLgpMYWN0YXRlIDQuOC4gVGVtcCAzOS4xLCBIUiAxMjgsIEJQIDgyLzQ4LCBSUiAyOC4KSSBleHBlY3QgdGhpcyBwYXRpZW50IHRvIHJlcXVpcmUgaG9zcGl0YWwgY2FyZSBzcGFubmluZyBhdCBsZWFzdCB0d28gbWlkbmlnaHRzIGZvciBJViBhbnRpYmlvdGljcyBhbmQgYmxvb2QgcHJlc3N1cmUgc3VwcG9ydC4="
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-d2",
+        "date": "2026-03-02T09:30:00",
+        "type": {
+          "text": "Progress note"
+        },
+        "author": [
+          {
+            "display": "Mara Chen, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "U2VwdGljIHNob2NrLCBzdGlsbCBvbiBub3JlcGluZXBocmluZSBvdmVybmlnaHQsIG5vdyB3ZWFuaW5nLiBDb250aW51ZSBjZWZlcGltZSAyIGcgSVYgcThoLgpMYWN0YXRlIGRvd24gdG8gMi4xLiBSZW1haW5zIG9uIDIgTCBuYXNhbCBjYW5udWxhLg=="
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-d3",
+        "date": "2026-03-03T09:15:00",
+        "type": {
+          "text": "Progress note"
+        },
+        "author": [
+          {
+            "display": "Mara Chen, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "T2ZmIG5vcmVwaW5lcGhyaW5lIHNpbmNlIHllc3RlcmRheSBldmVuaW5nLiBDb250aW51ZSBjZWZlcGltZSAyIGcgSVYgcThoLgpVbmFibGUgdG8gd2VhbiBveHlnZW4sIHJlbWFpbnMgb24gMiBMIG5hc2FsIGNhbm51bGEuIFBsYW4gb25lIG1vcmUgZGF5IG9mIElWIGFudGliaW90aWNzLg=="
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-cef",
+        "dosageInstruction": [
+          {
+            "text": "q8h"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-neo",
+        "dosageInstruction": [
+          {
+            "text": "continuous infusion"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-bolus",
+        "status": "completed",
+        "effectiveDateTime": "2026-03-01T18:40:00",
+        "medicationCodeableConcept": {
+          "text": "lactated ringers"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 2,
+            "unit": "L"
+          }
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-cef1",
+        "status": "completed",
+        "effectiveDateTime": "2026-03-01T19:00:00",
+        "medicationCodeableConcept": {
+          "text": "cefepime"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 2,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-cef"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-neo",
+        "status": "completed",
+        "effectiveDateTime": "2026-03-01T19:20:00",
+        "medicationCodeableConcept": {
+          "text": "norepinephrine"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "rateQuantity": {
+            "value": 0.08,
+            "unit": "mcg/kg/min"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-neo"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-cef2",
+        "status": "completed",
+        "effectiveDateTime": "2026-03-02T08:00:00",
+        "medicationCodeableConcept": {
+          "text": "cefepime"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 2,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-cef"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-cef3",
+        "status": "completed",
+        "effectiveDateTime": "2026-03-03T08:00:00",
+        "medicationCodeableConcept": {
+          "text": "cefepime"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 2,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-cef"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-hr",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:30:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Heart rate",
+          "coding": [
+            {
+              "code": "8867-4",
+              "display": "Heart rate"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 128,
+          "unit": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-sbp",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:30:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Systolic blood pressure",
+          "coding": [
+            {
+              "code": "8480-6",
+              "display": "Systolic blood pressure"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 82,
+          "unit": "mmHg"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-rr",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:30:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Respiratory rate",
+          "coding": [
+            {
+              "code": "9279-1",
+              "display": "Respiratory rate"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 28,
+          "unit": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-temp",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:30:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Body temperature",
+          "coding": [
+            {
+              "code": "8310-5",
+              "display": "Body temperature"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 39.1,
+          "unit": "Cel"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-spo2",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:30:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Oxygen saturation",
+          "coding": [
+            {
+              "code": "59408-5",
+              "display": "Oxygen saturation"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 91,
+          "unit": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-o2",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T19:00:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Oxygen flow",
+          "coding": [
+            {
+              "code": "3151-8",
+              "display": "Oxygen flow"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 2,
+          "unit": "L/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-lac",
+        "status": "final",
+        "effectiveDateTime": "2026-03-01T18:50:00",
+        "category": [
+          {
+            "text": "Laboratory"
+          }
+        ],
+        "code": {
+          "text": "Lactate"
+        },
+        "valueQuantity": {
+          "value": 4.8,
+          "unit": "mmol/L"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "code": "H"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-lac2",
+        "status": "final",
+        "effectiveDateTime": "2026-03-02T06:00:00",
+        "category": [
+          {
+            "text": "Laboratory"
+          }
+        ],
+        "code": {
+          "text": "Lactate"
+        },
+        "valueQuantity": {
+          "value": 2.1,
+          "unit": "mmol/L"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "code": "H"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

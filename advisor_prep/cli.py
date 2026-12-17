@@ -43,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("purge", help="Apply retention rules now")
 
+    from advisor_prep.agent.cli import add_parser
+
+    add_parser(sub)
+
     args = p.parse_args(argv)
     from advisor_prep.config import load_settings
 
@@ -121,6 +125,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Rule {v.rule:>2} {v.code:28} {v.message}\n         > {v.item}")
         print(json.dumps({"violations": len(problems), "rules": sorted({v.rule for v in problems})}))
         return 1 if problems else 0
+
+    if args.cmd == "agent":
+        from advisor_prep.agent.cli import run_agent
+
+        return run_agent(args)
 
     if args.cmd == "purge":
         from advisor_prep.storage import Store

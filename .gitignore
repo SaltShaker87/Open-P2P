@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 data/
 eval_runs/
+output/
 .pytest_cache/
 .ruff_cache/
 node_modules/

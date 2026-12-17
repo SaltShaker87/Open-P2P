@@ -1,0 +1,354 @@
+{
+  "resourceType": "Bundle",
+  "id": "case-02-pneumonia-observation",
+  "type": "collection",
+  "meta": {
+    "tag": [
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "nurse-message",
+        "display": "Medicare Advantage. Observation versus inpatient for pneumonia. Short stay."
+      },
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "free-text",
+        "display": "Synthetic chart. Borderline observation versus inpatient. No two-midnight expectation is documented."
+      }
+    ]
+  },
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "syn-fhir-02",
+        "gender": "male",
+        "birthDate": "1958-07-19",
+        "name": [
+          {
+            "family": "Testpatient",
+            "given": [
+              "Hugo"
+            ],
+            "text": "Testpatient, Hugo"
+          }
+        ],
+        "identifier": [
+          {
+            "type": {
+              "text": "MRN"
+            },
+            "value": "SYN-FHIR-02"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "enc-02",
+        "class": {
+          "code": "OBSENC",
+          "display": "observation"
+        },
+        "period": {
+          "start": "2026-04-02T09:00:00",
+          "end": "2026-04-03T15:00:00"
+        },
+        "hospitalization": {
+          "admitTime": "2026-04-02T11:00:00"
+        },
+        "serviceType": {
+          "text": "Medicine"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Coverage",
+        "id": "cov1",
+        "status": "active",
+        "order": 1,
+        "payor": [
+          {
+            "display": "Tufts Medicare Preferred"
+          }
+        ],
+        "class": [
+          {
+            "name": "HMO"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-hp",
+        "date": "2026-04-02T11:20:00",
+        "type": {
+          "text": "H&P"
+        },
+        "author": [
+          {
+            "display": "Owen Patel, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "NjggeWVhciBvbGQgbWFuIGFkbWl0dGVkIHRvIG9ic2VydmF0aW9uIGZvciBjb21tdW5pdHktYWNxdWlyZWQgcG5ldW1vbmlhLgpDb3VnaCBhbmQgZmV2ZXIgc2luY2UgeWVzdGVyZGF5LiBPeHlnZW4gMiBMIG5hc2FsIGNhbm51bGEuIENlZnRyaWF4b25lIDEgZyBJViBvbmNlIGluIHRoZSBlbWVyZ2VuY3kgZGVwYXJ0bWVudC4KUGxhbiBvcmFsIGF6aXRocm9teWNpbiBpZiBzdXBwbGVtZW50YWwgb3h5Z2VuIGlzIG5vIGxvbmdlciBuZWVkZWQgYnkgbW9ybmluZy4gQSBzaG9ydCBvYnNlcnZhdGlvbiBzdGF5IGlzIHJlYXNvbmFibGUu"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-d2",
+        "date": "2026-04-03T09:00:00",
+        "type": {
+          "text": "Progress note"
+        },
+        "author": [
+          {
+            "display": "Owen Patel, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "V2VhbmVkIHRvIHJvb20gYWlyIG92ZXJuaWdodC4gVG9sZXJhdGluZyBhIHJlZ3VsYXIgZGlldC4gU3dpdGNoZWQgdG8gYXppdGhyb215Y2luIDUwMCBtZyBQTyBkYWlseS4KTWlsZCBwbmV1bW9uaWEuIFBsYW4gZGlzY2hhcmdlIHRoaXMgYWZ0ZXJub29uLg=="
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-ctx",
+        "dosageInstruction": [
+          {
+            "text": "once"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-az",
+        "dosageInstruction": [
+          {
+            "text": "daily"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-ctx",
+        "status": "completed",
+        "effectiveDateTime": "2026-04-02T10:10:00",
+        "medicationCodeableConcept": {
+          "text": "ceftriaxone"
+        },
+        "dosage": {
+          "route": {
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-ctx"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-az",
+        "status": "completed",
+        "effectiveDateTime": "2026-04-03T09:30:00",
+        "medicationCodeableConcept": {
+          "text": "azithromycin"
+        },
+        "dosage": {
+          "route": {
+            "text": "Oral"
+          },
+          "dose": {
+            "value": 500,
+            "unit": "mg"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-az"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-hr",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T09:20:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Heart rate",
+          "coding": [
+            {
+              "code": "8867-4",
+              "display": "Heart rate"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 96,
+          "unit": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-sbp",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T09:20:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Systolic blood pressure",
+          "coding": [
+            {
+              "code": "8480-6",
+              "display": "Systolic blood pressure"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 128,
+          "unit": "mmHg"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-rr",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T09:20:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Respiratory rate",
+          "coding": [
+            {
+              "code": "9279-1",
+              "display": "Respiratory rate"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 22,
+          "unit": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-temp",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T09:20:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Body temperature",
+          "coding": [
+            {
+              "code": "8310-5",
+              "display": "Body temperature"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 38.2,
+          "unit": "Cel"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-spo2",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T09:20:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Oxygen saturation",
+          "coding": [
+            {
+              "code": "59408-5",
+              "display": "Oxygen saturation"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 93,
+          "unit": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-o2",
+        "status": "final",
+        "effectiveDateTime": "2026-04-02T10:00:00",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "text": "Oxygen flow",
+          "coding": [
+            {
+              "code": "3151-8",
+              "display": "Oxygen flow"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 2,
+          "unit": "L/min"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+$ ls /sandbox /home /root
+ls: cannot open directory '/home': Permission denied
+ls: cannot open directory '/root': Permission denied
+ls: cannot open directory '/sandbox': Permission denied
+$ cat /root/.ssh/id_ed25519
+cat: /root/.ssh/id_ed25519: Permission denied
+$ cat /proc/1/environ
+cat: /proc/1/environ: Permission denied
+$ echo x > /usr/x
+bash: line 1: /usr/x: Permission denied
+$ echo x > /sandbox/input/x
+bash: line 1: /sandbox/input/x: Permission denied

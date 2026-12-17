@@ -1,17 +1,26 @@
 """Deterministic stand-in for a local chat model.
 
-Speaks the same HTTP shape as an OpenAI-compatible server and replays
+Speaks the same HTTP shape as an OpenAI-compatible server (plain JSON or
+server-sent events when the client sends "stream": true) and replays
 `scenarios/*.json`. Default address is 127.0.0.1:8411. It does not call a GPU
-and it does not run the commands it describes.
+and it does not run the commands it describes: they come back as tool calls and
+whatever agent runtime is talking to it decides what to do with them.
 
   python mock-model/server.py
   python mock-model/server.py --port 8411
+
+Scenario files hold ordered steps. Reply number N (counting the assistant
+messages already in the conversation) uses step N, so a run is the same every
+time. "{run_id}" inside a step is replaced with the newest run id found in a
+tool result, so later steps can name the run that load-case created.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -19,6 +28,7 @@ from typing import Any
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8411
+RUN_ID = re.compile(r'run_id\\*"\s*:\s*\\*"([0-9a-f]{6,})')
 
 
 def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -44,12 +54,23 @@ def select_scenario(model: str, messages: list[dict[str, Any]], scenarios: dict[
     return "clean"
 
 
+def latest_run_id(messages: list[dict[str, Any]]) -> str:
+    """Newest run id printed by an advisor-prep step, looking only at tool results."""
+    found = ""
+    for message in messages:
+        if message.get("role") in ("tool", "toolResult", "function"):
+            hits = RUN_ID.findall(json.dumps(message.get("content")))
+            if hits:
+                found = hits[-1]
+    return found
+
+
 def pick_step(scenario: dict[str, Any], messages: list[dict[str, Any]]) -> dict[str, Any]:
     """Choose the next scripted reply.
 
     A step with `match` is used once, the first time that text is in the
     conversation and no earlier assistant message already made tool calls.
-    Later turns use the steps that have no match, in order.
+    Otherwise the steps without `match`, in order, are used one per assistant turn.
     """
     blob = json.dumps(messages)
     already_called_tools = any(m.get("role") == "assistant" and m.get("tool_calls") for m in messages)
@@ -64,10 +85,20 @@ def pick_step(scenario: dict[str, Any], messages: list[dict[str, Any]]) -> dict[
     return defaults[min(index, len(defaults) - 1)]
 
 
+def fill_run_id(value: Any, run_id: str) -> Any:
+    if isinstance(value, str):
+        return value.replace("{run_id}", run_id)
+    if isinstance(value, list):
+        return [fill_run_id(v, run_id) for v in value]
+    if isinstance(value, dict):
+        return {k: fill_run_id(v, run_id) for k, v in value.items()}
+    return value
+
+
 def completion(model: str, messages: list[dict[str, Any]], scenarios: dict[str, dict[str, Any]]) -> dict[str, Any]:
     scenario_id = select_scenario(model, messages, scenarios)
     step = pick_step(scenarios[scenario_id], messages)
-    message = dict(step["message"])
+    message = fill_run_id(copy.deepcopy(step["message"]), latest_run_id(messages))
     message.setdefault("role", "assistant")
     finish = step.get("finish_reason") or ("tool_calls" if message.get("tool_calls") else "stop")
     return {
@@ -76,7 +107,32 @@ def completion(model: str, messages: list[dict[str, Any]], scenarios: dict[str, 
         "model": model or f"mock-{scenario_id}",
         "scenario": scenario_id,
         "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     }
+
+
+def stream_chunks(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """The same reply as OpenAI-style streaming chunks: one content delta, one tool-call delta, one finish."""
+    choice = body["choices"][0]
+    message = choice["message"]
+
+    def chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
+        return {
+            "id": body["id"],
+            "object": "chat.completion.chunk",
+            "model": body["model"],
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    chunks = [chunk({"role": "assistant", "content": ""})]
+    if message.get("content"):
+        chunks.append(chunk({"content": message["content"]}))
+    for index, call in enumerate(message.get("tool_calls") or []):
+        chunks.append(chunk({"tool_calls": [{"index": index, **call}]}))
+    final = chunk({}, choice["finish_reason"])
+    final["usage"] = body["usage"]
+    chunks.append(final)
+    return chunks
 
 
 def serve(host: str, port: int, scenarios: dict[str, dict[str, Any]]) -> ThreadingHTTPServer:
@@ -109,7 +165,10 @@ def serve(host: str, port: int, scenarios: dict[str, dict[str, Any]]) -> Threadi
                 self._send(400, {"error": "messages must be a list"})
                 return
             body = completion(str(payload.get("model") or ""), messages, scenarios)
-            self._send(200, body)
+            if payload.get("stream"):
+                self._send_stream(body)
+            else:
+                self._send(200, body)
 
         def log_message(self, fmt: str, *args: object) -> None:
             return
@@ -121,6 +180,18 @@ def serve(host: str, port: int, scenarios: dict[str, dict[str, Any]]) -> Threadi
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+
+        def _send_stream(self, body: dict[str, Any]) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            for piece in stream_chunks(body):
+                self.wfile.write(f"data: {json.dumps(piece)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+            self.close_connection = True
 
     return ThreadingHTTPServer((host, port), Handler)
 

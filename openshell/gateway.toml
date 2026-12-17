@@ -1,0 +1,16 @@
+# Open P2P OpenShell gateway (v0.1.13), Docker compute driver, explicit loopback port 17670.
+# Start with openshell/start-gateway.sh. mTLS client auth comes from: openshell-gateway generate-certs (see RUNBOOK.md).
+[openshell]
+version = 2
+
+[openshell.gateway]
+name = "p2p"
+bind_address = "127.0.0.1:17670"
+log_level = "info"
+compute_driver = "docker"
+
+[openshell.drivers.docker]
+socket_path = "/var/run/docker.sock"
+sandbox_label = "open-p2p"
+image_pull_policy = "if_not_present"
+app_armor_profile = "Unconfined"

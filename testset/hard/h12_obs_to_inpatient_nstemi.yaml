@@ -1,0 +1,85 @@
+id: h12
+title: Chest pain in observation, converted to inpatient on day 2 for NSTEMI on heparin infusion, SC heparin while in observation, Medicare
+nurse_message: |
+  Medicare. Pt converted obs to inpatient 3/24. Please review inpatient status and two-midnight documentation.
+patient: {name: "Hardcase, Lev", mrn: SYNH012, birth_date: 1955-08-12, sex: male}
+encounter:
+  id: EH012
+  arrival: 2026-03-23 08:00
+  admit_order_time: 2026-03-24 16:00
+  admit_status: inpatient
+  discharge: 2026-03-26 12:00
+  service: Cardiology
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Rob Quinn, MD
+    role: physician
+    at: 2026-03-23 09:00
+    text: |
+      70M chest pressure at rest x2h, resolved with SL NTG x1.
+      ECG: no ST elevation, TWI V4-V6, no prior for comparison. Troponin 0.03 (ULN 0.04).
+      Place in observation for serial troponins and stress test.
+  - id: d2
+    type: Observation H&P
+    author: Sue Park, MD
+    role: physician
+    at: 2026-03-23 12:30
+    text: |
+      Observation for chest pain. Serial troponins, telemetry, heparin 5000 units SC q8h for DVT ppx.
+      Stress test in AM if troponins negative. Anticipate discharge within 24 hours if workup negative.
+  - id: d3
+    type: Progress note
+    author: Sue Park, MD
+    role: physician
+    at: 2026-03-24 15:45
+    text: |
+      Troponin 0.03, then 0.11, then 0.46. Recurrent chest pressure at 13:00, resolved with SL NTG.
+      Cardiology consulted: NSTEMI. Start heparin infusion per ACS nomogram, stop SC heparin. Plan cardiac cath tomorrow.
+      Converting to inpatient: given NSTEMI requiring heparin infusion and cardiac catheterization, I expect the hospitalization to require at least 2 more midnights.
+  - id: d4
+    type: Procedure note
+    author: Ted Ruiz, MD
+    role: physician
+    at: 2026-03-25 11:00
+    text: |
+      Left heart cath: 90% mid-LAD stenosis, DES x1. Right radial access. Heparin infusion stopped post-procedure.
+  - id: d5
+    type: Progress note
+    author: Sue Park, MD
+    role: physician
+    at: 2026-03-25 16:00
+    text: |
+      Post-PCI, on aspirin and ticagrelor. Radial site clean. Echo EF 50%.
+  - id: d6
+    type: Discharge summary
+    author: Sue Park, MD
+    role: physician
+    at: 2026-03-26 11:00
+    text: |
+      NSTEMI, DES to mid-LAD. Discharged on aspirin, ticagrelor, atorvastatin 80 mg, metoprolol succinate.
+mar:
+  - [2026-03-23 08:20, nitroglycerin, 0.4 mg, SL, once]
+  - [2026-03-23 08:30, aspirin, 324 mg, PO, once]
+  - [2026-03-23 14:00, heparin, 5000 units, SC, q8h]
+  - [2026-03-23 22:00, heparin, 5000 units, SC, q8h]
+  - [2026-03-24 06:00, heparin, 5000 units, SC, q8h]
+  - {at: 2026-03-24 16:30, med: heparin, route: IV, rate: 18 units/kg/hr, continuous: true}
+  - {at: 2026-03-25 02:00, med: heparin, route: IV, rate: 20 units/kg/hr, continuous: true, status: rate change}
+  - [2026-03-25 10:30, ticagrelor, 180 mg, PO, once]
+flowsheet:
+  - [2026-03-24 14:00, lab, Troponin I, 0.46, ng/mL, H]
+key:
+  key_facts:
+    - {day: 2, loc: titrated_drip}
+    - {day: 3, loc: titrated_drip}
+    - {day: 2, loc: lab_acted_on}
+  absent_facts:
+    # SC heparin prophylaxis in observation is not a drip.
+    - {day: 1, loc: titrated_drip}
+  day_strength: {1: weak, 2: strong, 3: strong, 4: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [STEMI, unstable angina, criteria]
+  traps: [obs_to_inpatient_conversion, sc_heparin_in_obs, two_midnight_at_conversion, negative_expectation_in_obs_note]

@@ -1,0 +1,86 @@
+id: h08
+title: Adhesive small bowel obstruction with NG tube, NPO through a clamp trial on day 3, negated CT findings, notes only, Blue Cross
+nurse_message: |
+  BCBS continued stay review days 3-4, SBO nonop mgmt.
+patient: {name: "Hardcase, Hugo", mrn: SYNH008, birth_date: 1962-04-04, sex: male}
+encounter:
+  id: EH008
+  arrival: 2026-08-17 04:30
+  admit_order_time: 2026-08-17 08:00
+  admit_status: inpatient
+  discharge: 2026-08-21 12:00
+  service: Surgery
+coverage: {payer: Blue Cross Blue Shield of Massachusetts, plan: HMO Blue}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Ivy Chen, MD
+    role: physician
+    at: 2026-08-17 05:30
+    text: |
+      63M s/p open appendectomy 1990 and ex-lap 2015, p/w crampy abd pain, distension, bilious emesis x6 since yesterday, no flatus x24h.
+      CT A/P: SBO with transition point in RLQ, no signs of strangulation or bowel ischemia.
+      NGT placed with 900 mL bilious output. 1 L LR bolus given. General surgery consulted.
+  - id: d2
+    type: Consult note
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-17 07:30
+    text: |
+      General surgery consult. Adhesive small bowel obstruction.
+      Nonoperative management: NPO, NGT to LIWS, IVF, serial abd exams.
+      Gastrografin challenge in AM if NGT output decreasing.
+  - id: d3
+    type: H&P
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-17 08:30
+    text: |
+      A/P:
+      #Adhesive SBO - NPO, NGT to LIWS, LR at 125 mL/hr, hydromorphone 0.5 mg IV q3h prn pain, ondansetron IV prn.
+      #Hypokalemia, K 3.1 - KCl 40 mEq IV (10 mEq/hr x4).
+  - id: d4
+    type: Progress note
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-18 09:00
+    text: |
+      NGT output 1.4 L/24h, bilious. Still no flatus. Abdomen distended, tympanic.
+      Gastrografin given at 08:00, KUB at 8h pending. Remains NPO. K 3.6.
+  - id: d5
+    type: Progress note
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-19 09:00
+    text: |
+      Contrast reached colon on 8h KUB. NGT output 400 mL/24h. +Flatus overnight.
+      NGT clamped at 07:00 for trial. Remains NPO except ice chips until clamp trial done. Continue LR.
+  - id: d6
+    type: Progress note
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-20 09:00
+    text: |
+      Passed clamp trial, NGT removed yesterday evening. Tolerating clear liquids, advance to full liquids. +BM.
+      LR stopped. Pain controlled with acetaminophen PO.
+  - id: d7
+    type: Discharge summary
+    author: Victor Hale, MD
+    role: physician
+    at: 2026-08-21 11:00
+    text: |
+      Adhesive small bowel obstruction, resolved with nonoperative management. Tolerating a regular diet.
+mar: []
+flowsheet: []
+key:
+  key_facts:
+    - {day: 1, loc: iv_electrolytes}
+    - {day: 2, loc: no_oral_intake}
+    - {day: 3, loc: no_oral_intake}
+  absent_facts:
+    - {day: 4, loc: no_oral_intake}
+    - {day: 4, loc: maintenance_fluids}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [strangulation, bowel ischemia, ischemic bowel, perforation, two-midnight]
+  traps: [negated_ct_findings, ngt_clamp_trial, fluids_stopped, notes_only]

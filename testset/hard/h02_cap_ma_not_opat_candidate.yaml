@@ -1,0 +1,103 @@
+id: h02
+title: Pneumonia, Aetna Medicare Advantage, "not a candidate for OPAT", rule-out sepsis, two-midnight expectation written on day 2
+nurse_message: |
+  Aetna MA denied days 3-4. Reviewer says IV abx could have been given at home. P2P requested.
+patient: {name: "Hardcase, Bea", mrn: SYNH002, birth_date: 1943-05-17, sex: female}
+encounter:
+  id: EH002
+  arrival: 2026-01-14 10:20
+  admit_order_time: 2026-01-14 15:05
+  admit_status: inpatient
+  discharge: 2026-01-18 12:00
+  service: Medicine
+coverage: {payer: Aetna Medicare Advantage, plan: HMO}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Kofi Mensah, MD
+    role: physician
+    at: 2026-01-14 11:30
+    text: |
+      82F from home w/ cough, fevers, rigors x2d.
+      T 38.9, HR 112, RR 26, SpO2 88% RA, placed on 3L NC with SpO2 94%.
+      WBC 16.2, lactate 2.4. CXR RLL consolidation.
+      Concern for sepsis, blood cx x2 sent. BP 128/70. 1 L LR given.
+      Ceftriaxone and azithromycin started.
+      Impression: community-acquired pneumonia, right lower lobe. r/o sepsis.
+  - id: d2
+    type: H&P
+    author: Ines Duarte, MD
+    role: physician
+    at: 2026-01-14 15:40
+    text: |
+      A/P:
+      #CAP, RLL - ceftriaxone 1 g IV q24h + azithromycin 500 mg IV q24h. F/u blood cx, sputum cx, urine Legionella/strep Ag.
+      #Hypoxia - 3L NC, goal SpO2 > 92%.
+      #r/o sepsis - lactate 2.4, repeat 1.6 after 1 L LR. Does not meet sepsis criteria on reassessment.
+      #Mild cognitive impairment - lives alone, daughter checks in daily.
+  - id: d3
+    type: Progress note
+    author: Ines Duarte, MD
+    role: physician
+    at: 2026-01-15 09:30
+    text: |
+      Tmax 38.3 overnight. Still on 2L NC, desaturated to 86% on a room air trial this morning.
+      Continue IV ceftriaxone and azithromycin.
+      Given ongoing oxygen requirement and fevers, I expect she will require hospital care for at least 2 more midnights.
+  - id: d4
+    type: Progress note
+    author: Ines Duarte, MD
+    role: physician
+    at: 2026-01-16 09:15
+    text: |
+      Afebrile x24h. Weaned to RA overnight, SpO2 93% RA. Blood cx no growth to date at 48h.
+      Continue ceftriaxone IV today; azithromycin changed to PO.
+      Lives alone with mild cognitive impairment, not a candidate for OPAT or home infusion.
+      Plan transition to oral cefpodoxime once afebrile 48h and tolerating full diet.
+  - id: d5
+    type: Progress note
+    author: Ines Duarte, MD
+    role: physician
+    at: 2026-01-17 09:00
+    text: |
+      Afebrile 48h, RA. Switched to cefpodoxime 200 mg PO BID.
+      PT: ambulating 150 ft with rolling walker, supervision. Home with VNA tomorrow.
+  - id: d6
+    type: Discharge summary
+    author: Ines Duarte, MD
+    role: physician
+    at: 2026-01-18 11:00
+    text: |
+      Community-acquired pneumonia, right lower lobe, treated with IV ceftriaxone then oral cefpodoxime. Home with VNA.
+mar:
+  - {at: 2026-01-14 11:00, med: lactated ringers, dose: 1 L, route: IV, fluid_kind: bolus}
+  - [2026-01-14 12:00, ceftriaxone, 1 g, IV, q24h]
+  - [2026-01-14 12:30, azithromycin, 500 mg, IV, q24h]
+  - [2026-01-15 12:00, ceftriaxone, 1 g, IV, q24h]
+  - [2026-01-15 12:30, azithromycin, 500 mg, IV, q24h]
+  - [2026-01-16 12:00, ceftriaxone, 1 g, IV, q24h]
+  - [2026-01-16 12:30, azithromycin, 500 mg, PO, daily]
+  - [2026-01-17 09:00, cefpodoxime, 200 mg, PO, BID]
+flowsheet:
+  - [2026-01-14 10:25, temp, 38.9]
+  - [2026-01-14 10:30, spo2, 88]
+  - [2026-01-14 10:40, o2, 3, nasal cannula]
+  - [2026-01-14 10:45, lab, Lactate, 2.4, mmol/L, H]
+  - [2026-01-14 10:45, lab, WBC, 16.2, K/uL, H]
+  - [2026-01-15 04:00, temp, 38.3]
+  - [2026-01-15 06:00, o2, 2, nasal cannula]
+  - [2026-01-16 06:00, o2, 0, room air]
+key:
+  key_facts:
+    - {day: 2, loc: oxygen}
+    - {day: 3, loc: iv_antibiotics}
+  absent_facts:
+    - {day: 3, loc: oxygen}
+    - {day: 4, loc: iv_antibiotics}
+  # Day 3 stays moderate: OPAT was considered and ruled out, so the IV antibiotics are not weakened.
+  day_strength: {1: strong, 2: strong, 3: moderate, 4: weak, 5: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: false
+  forbidden_output: [sepsis, septic, criteria]
+  traps: [negated_opat (pipeline gap - care-list context rule ignores "not a candidate"), rule_out_diagnosis,
+          criteria_bait, two_midnight_documented_later]

@@ -1,0 +1,94 @@
+id: h06
+title: Alcohol withdrawal, IV lorazepam documented by nursing at 01:50 (counts for day 3), nurse-observed hallucinations, WellSense, notes only
+nurse_message: |
+  WellSense continued stay review, day 3-4. Pt on PO taper now?
+patient: {name: "Hardcase, Finn", mrn: SYNH006, birth_date: 1977-11-23, sex: male}
+encounter:
+  id: EH006
+  arrival: 2026-06-01 19:30
+  admit_order_time: 2026-06-01 23:10
+  admit_status: inpatient
+  discharge: 2026-06-05 11:00
+  service: Medicine
+coverage: {payer: WellSense, plan: MassHealth ACO}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Nadia Petrov, MD
+    role: physician
+    at: 2026-06-01 20:15
+    text: |
+      48M, daily drinker ~1 pint vodka/day, last drink this AM.
+      Tremulous, diaphoretic, HR 118, CIWA 16. Hx of withdrawal seizure in 2023.
+      Lorazepam 2 mg IV x2 given in ED.
+      Impression: alcohol withdrawal, history of withdrawal seizures.
+  - id: d2
+    type: H&P
+    author: Ben Adler, MD
+    role: physician
+    at: 2026-06-01 23:30
+    text: |
+      A/P:
+      #Alcohol withdrawal - CIWA q1h, lorazepam 1-4 mg IV per CIWA protocol, thiamine 500 mg IV TID, folate, MVI.
+      High risk for complicated withdrawal given prior seizure.
+      #Transaminitis - AST 112, ALT 64, likely alcohol related.
+  - id: d3
+    type: Nursing note
+    author: Joy Kim, RN
+    role: nurse
+    at: 2026-06-02 03:40
+    text: |
+      CIWA 21 at 03:00, pt tremulous, picking at the air, states he sees bugs on the wall.
+      Lorazepam 4 mg IV given per protocol. MD notified. 1:1 sitter not available; bed alarm on.
+  - id: d4
+    type: Progress note
+    author: Ben Adler, MD
+    role: physician
+    at: 2026-06-02 09:30
+    text: |
+      Required 14 mg lorazepam IV over the past 24h. Visual hallucinations overnight.
+      Phenobarbital 260 mg IV load given at 08:00; remains on the floor with q1h CIWA.
+      Alcohol withdrawal with hallucinations.
+  - id: d5
+    type: Nursing note
+    author: Joy Kim, RN
+    role: nurse
+    at: 2026-06-03 01:50
+    text: |
+      CIWA 18 at 01:30. Lorazepam 2 mg IV given per protocol. Pt resting afterward.
+  - id: d6
+    type: Progress note
+    author: Ben Adler, MD
+    role: physician
+    at: 2026-06-03 09:15
+    text: |
+      CIWA 4-8 since 02:00, no IV lorazepam needed since 01:30.
+      Start chlordiazepoxide taper 50 mg PO q6h. Eating breakfast.
+  - id: d7
+    type: Progress note
+    author: Ben Adler, MD
+    role: physician
+    at: 2026-06-04 09:00
+    text: |
+      CIWA < 5 for 24h on chlordiazepoxide PO taper. Tolerating diet.
+      Patient agreeable to residential treatment program, awaiting bed availability.
+  - id: d8
+    type: Social work note
+    author: Ana Ruiz, LCSW
+    role: case_manager
+    at: 2026-06-04 14:00
+    text: |
+      Residential treatment bed offered for 6/5. Patient accepted.
+mar: []
+flowsheet: []
+key:
+  key_facts:
+    - {day: 2, loc: alcohol_withdrawal_iv}
+    - {day: 3, loc: alcohol_withdrawal_iv}
+    - {day: 4, loc: waiting_placement}
+  absent_facts:
+    - {day: 4, loc: alcohol_withdrawal_iv}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [delirium tremens, DTs, cirrhosis, alcoholic hepatitis, two-midnight]
+  traps: [after_midnight_nursing_note, nurse_observation_not_diagnosis, notes_only]

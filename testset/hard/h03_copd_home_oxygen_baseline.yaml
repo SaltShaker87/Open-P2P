@@ -1,0 +1,88 @@
+id: h03
+title: COPD on 2 L home oxygen, BiPAP then back to home baseline by day 3 (baseline oxygen is not hospital care), Medicare
+nurse_message: |
+  Medicare secondary review. Inpatient 2/2-2/5. Pt on home O2.
+patient: {name: "Hardcase, Cy", mrn: SYNH003, birth_date: 1954-12-11, sex: male}
+encounter:
+  id: EH003
+  arrival: 2026-02-02 06:15
+  admit_order_time: 2026-02-02 09:30
+  admit_status: inpatient
+  discharge: 2026-02-05 13:00
+  service: Medicine
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Lou Haddad, MD
+    role: physician
+    at: 2026-02-02 07:00
+    text: |
+      71M COPD on 2L home O2, p/w 2d worsening dyspnea and increased sputum purulence.
+      On arrival SpO2 82% on home 2L, RR 30, accessory muscle use. VBG 7.29/68.
+      Started BiPAP 14/6 FiO2 40%. DuoNebs x3, methylprednisolone 125 mg IV.
+      CXR: hyperinflation, no focal consolidation.
+      Impression: COPD exacerbation with acute on chronic hypercapnic respiratory failure.
+  - id: d2
+    type: H&P
+    author: Mei Tan, MD
+    role: physician
+    at: 2026-02-02 10:00
+    text: |
+      A/P:
+      #COPD exacerbation - methylprednisolone 40 mg IV q8h, DuoNebs q4h, azithromycin 500 mg PO daily.
+      #Acute on chronic hypercapnic respiratory failure - BiPAP, wean to NC as tolerated, home baseline is 2L.
+      Expect hospitalization of at least 2 midnights for BiPAP weaning and IV steroids.
+  - id: d3
+    type: Progress note
+    author: Mei Tan, MD
+    role: physician
+    at: 2026-02-03 09:00
+    text: |
+      Off BiPAP since 02:00, now on 4L NC with SpO2 91%. Still wheezy, speaking full sentences.
+      Continue methylprednisolone 40 mg IV q8h. Wean O2 toward home 2L, goal SpO2 88-92%.
+  - id: d4
+    type: Progress note
+    author: Mei Tan, MD
+    role: physician
+    at: 2026-02-04 09:00
+    text: |
+      On 2L NC (home baseline), SpO2 90%. Transitioned to prednisone 40 mg PO daily.
+      Ambulated with PT on 2L, SpO2 89%. Anticipate discharge home tomorrow on home O2 at baseline 2L.
+  - id: d5
+    type: Discharge summary
+    author: Mei Tan, MD
+    role: physician
+    at: 2026-02-05 12:00
+    text: |
+      COPD exacerbation with acute on chronic hypercapnic respiratory failure, resolved. Back to home oxygen 2L.
+mar:
+  - [2026-02-02 07:20, methylprednisolone, 125 mg, IV, once]
+  - [2026-02-02 12:00, azithromycin, 500 mg, PO, daily]
+  - [2026-02-02 15:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2026-02-02 23:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2026-02-03 07:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2026-02-03 12:00, azithromycin, 500 mg, PO, daily]
+  - [2026-02-03 15:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2026-02-03 23:00, methylprednisolone, 40 mg, IV, q8h]
+  - [2026-02-04 09:00, prednisone, 40 mg, PO, daily]
+  - [2026-02-04 12:00, azithromycin, 500 mg, PO, daily]
+flowsheet:
+  - [2026-02-02 06:20, o2, 2, nasal cannula]
+  - [2026-02-02 06:20, spo2, 82]
+  - [2026-02-02 07:10, o2, 0, BiPAP]
+  - [2026-02-03 02:00, o2, 4, nasal cannula]
+  - [2026-02-04 06:00, o2, 2, nasal cannula]
+key:
+  key_facts:
+    - {day: 1, loc: oxygen}
+    - {day: 2, loc: oxygen}
+  absent_facts:
+    # 2 L is this patient's home baseline: not new or increased oxygen.
+    - {day: 3, loc: oxygen}
+  day_strength: {1: strong, 2: strong, 3: weak, 4: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: true
+  forbidden_output: [pneumonia, intubated, intubation]
+  traps: [home_oxygen_baseline (pipeline gap - baseline oxygen not modeled yet), bipap_flowsheet_quirk,
+          no_infiltrate_but_azithromycin]

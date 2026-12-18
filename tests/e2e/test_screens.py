@@ -177,6 +177,15 @@ def test_post_call_log_and_records(page: Page) -> None:
     shot(page, "10_records")
 
 
+def test_synthetic_dropdown_lists_hard_cases(page: Page) -> None:
+    page.click("text=New case")
+    expect(page.locator("[data-tab=testset]")).to_have_class(re.compile(r"\bon\b"))
+    expect(page.get_by_text("Synthetic test case")).to_be_visible()
+    ids = [text.split("—", 1)[0].strip() for text in page.locator("#tid option").all_inner_texts()]
+    assert ids == [f"c{n:02d}" for n in range(1, 22)] + [f"h{n:02d}" for n in range(1, 13)]
+    shot(page, "11a_new_case_hard_set")
+
+
 def test_paste_fake_notes(page: Page) -> None:
     page.click("text=New case")
     page.click("[data-tab=paste]")

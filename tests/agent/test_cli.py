@@ -109,3 +109,13 @@ def test_existing_yaml_case_still_loads(tmp_path: Path) -> None:
     assert code == 0
     assert loaded["source"]["kind"] == "testset"
     assert loaded["patient"]["mrn"] == "SYN0021"
+
+
+def test_hard_case_is_listed_and_loads(tmp_path: Path) -> None:
+    code, payload = _run(tmp_path, "agent", "list-cases", "--json")
+    assert code == 0
+    ids = {row["id"] for row in payload["cases"]}
+    assert "h01" in ids and "h12" in ids
+    code, loaded = _run(tmp_path, "agent", "load-case", "--case", "h01", "--json")
+    assert code == 0
+    assert loaded["source"]["path"] == "testset/hard/h01_chf_late_arrival_notes_only.yaml"

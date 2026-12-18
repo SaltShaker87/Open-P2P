@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from advisor_prep.config import Settings
-from advisor_prep.gather.synthetic import TESTSET_DIR, bundle_from_case, load_case_file
+from advisor_prep.gather.synthetic import TESTSET_DIR, bundle_from_case, case_files, load_case_file
 from advisor_prep.lenses.comment import pa_comment
 from advisor_prep.models import Direction, RequestType, Sentence, Strength
 from advisor_prep.pipeline import Brief, build_brief
@@ -145,10 +145,15 @@ def evaluate_case(data: dict[str, Any], settings: Settings, engine: RuleEngine) 
     }
 
 
-def run_eval(settings: Settings, only: list[str] | None = None, directory: Path = TESTSET_DIR) -> dict[str, Any]:
+def run_eval(
+    settings: Settings,
+    only: list[str] | None = None,
+    directory: Path | list[Path] = TESTSET_DIR,
+    set_name: str = "standard",
+) -> dict[str, Any]:
     engine = RuleEngine()
     results = []
-    for p in sorted(directory.glob("*.yaml")):
+    for p in case_files(directory):
         data = load_case_file(p)
         if only and data["id"] not in only:
             continue
@@ -157,6 +162,7 @@ def run_eval(settings: Settings, only: list[str] | None = None, directory: Path 
     tot_str = sum(r["strength_total"] for r in results) or 1
     summary = {
         "cases": len(results),
+        "set": set_name,
         "extractor": settings.extractor if settings.extractor != "llm" else f"llm:{settings.model_name}",
         "key_fact_recall": round(sum(r["key_found"] for r in results) / tot_key, 3),
         "absent_fact_errors": sum(len(r["absent_errors"]) for r in results),
@@ -188,7 +194,7 @@ def run_eval(settings: Settings, only: list[str] | None = None, directory: Path 
 
 def _summary_text(s: dict[str, Any], results: list[dict[str, Any]]) -> str:
     lines = [
-        f"Extractor: {s['extractor']}   cases: {s['cases']}   {'PASS' if s['pass'] else 'FAIL'}",
+        f"Extractor: {s['extractor']}   set: {s['set']}   cases: {s['cases']}   {'PASS' if s['pass'] else 'FAIL'}",
         f"Key late-day facts found: {s['key_fact_recall']:.0%}   wrong facts (traps): {s['absent_fact_errors']}",
         f"Day strength correct: {s['day_strength_accuracy']:.0%}   two-midnight errors: {s['two_midnight_errors']}",
         f"Rule violations in output: {s['rule_violations']}   trap leaks: {s['trap_leaks']}   "
@@ -218,7 +224,7 @@ def _summary_text(s: dict[str, Any], results: list[dict[str, Any]]) -> str:
 def write_report(report: dict[str, Any], out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = report["summary"]["extractor"].replace(":", "_").replace("/", "_")
+    name = report["summary"]["extractor"].replace(":", "_").replace("/", "_") + "_" + report["summary"]["set"]
     path = out_dir / f"{stamp}_{name}.json"
     path.write_text(json.dumps(report, indent=2, default=str))
     (out_dir / f"{stamp}_{name}.txt").write_text(report["summary_text"])

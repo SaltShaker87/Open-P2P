@@ -1,0 +1,95 @@
+id: h04
+title: CHF with copy-forward "c/w lasix 40 IV BID" after switch to oral torsemide, a held dose, MassHealth
+nurse_message: |
+  MassHealth continued stay review days 4-5. Notes say IV lasix but MAR?
+patient: {name: "Hardcase, Dee", mrn: SYNH004, birth_date: 1951-07-30, sex: female}
+encounter:
+  id: EH004
+  arrival: 2026-04-20 13:00
+  admit_order_time: 2026-04-20 17:00
+  admit_status: inpatient
+  discharge: 2026-04-25 12:00
+  service: Medicine
+coverage: {payer: MassHealth, plan: Standard}
+documents:
+  - id: d1
+    type: H&P
+    author: Paul Lindqvist, MD
+    role: physician
+    at: 2026-04-20 17:30
+    text: |
+      74F HFpEF (EF 60%), AFib on apixaban, p/w 1 wk leg swelling and DOE, 10 lb wt gain.
+      Exam: JVP 12 cm, crackles to mid lung fields, 3+ edema to thighs. SpO2 94% RA.
+      A/P:
+      #Acute on chronic HFpEF - lasix 40 mg IV BID, strict I/O, daily wts.
+      #AFib - rate controlled, continue apixaban and metoprolol.
+  - id: d2
+    type: Progress note
+    author: Paul Lindqvist, MD
+    role: physician
+    at: 2026-04-21 09:00
+    text: |
+      Net -1.4 L. Still with edema to thighs.
+      A/P:
+      #Acute on chronic HFpEF: c/w diuresis with lasix 40 IV BID, strict I/O, daily wts.
+  - id: d3
+    type: Progress note
+    author: Paul Lindqvist, MD
+    role: physician
+    at: 2026-04-22 09:30
+    text: |
+      SBP 86/52 at 07:00, asymptomatic. AM lasix held. 250 mL NS bolus given with SBP up to 102.
+      A/P:
+      #Acute on chronic HFpEF: resume lasix 40 IV this evening if SBP > 95.
+      #Hypotension - likely overdiuresis plus metoprolol, hold metoprolol AM dose.
+  - id: d4
+    type: Progress note
+    author: Paul Lindqvist, MD
+    role: physician
+    at: 2026-04-23 09:00
+    text: |
+      Interval: transitioned to torsemide 20 mg PO daily this AM. Net -3.8 L total. SBP 100s-110s.
+      A/P:
+      #Acute on chronic HFpEF: c/w diuresis with lasix 40 IV BID, strict I/O, daily wts.
+      #Hypotension - resolved.
+  - id: d5
+    type: Progress note
+    author: Paul Lindqvist, MD
+    role: physician
+    at: 2026-04-24 09:00
+    text: |
+      Stable on torsemide PO. Euvolemic, weight at dry weight.
+      Awaiting MassHealth authorization for PCA hours before discharge home.
+      A/P:
+      #Acute on chronic HFpEF: c/w diuresis with lasix 40 IV BID, strict I/O, daily wts.
+  - id: d6
+    type: Case management note
+    author: Rita Gomes, CM
+    role: case_manager
+    at: 2026-04-24 14:00
+    text: |
+      MassHealth PCA authorization received. Home tomorrow with VNA.
+mar:
+  - [2026-04-20 18:00, furosemide, 40 mg, IV, BID]
+  - [2026-04-21 08:00, furosemide, 40 mg, IV, BID]
+  - [2026-04-21 18:00, furosemide, 40 mg, IV, BID]
+  - {at: 2026-04-22 08:00, med: furosemide, dose: 40 mg, route: IV, freq: BID, status: held}
+  - {at: 2026-04-22 07:30, med: normal saline, dose: 250 mL, route: IV, fluid_kind: bolus}
+  - [2026-04-22 18:00, furosemide, 40 mg, IV, BID]
+  - [2026-04-23 09:00, torsemide, 20 mg, PO, daily]
+  - [2026-04-24 09:00, torsemide, 20 mg, PO, daily]
+flowsheet:
+  - [2026-04-22 07:00, sbp, 86]
+key:
+  key_facts:
+    - {day: 3, loc: vital_acted_on}
+    - {day: 3, loc: iv_diuretic}
+    - {day: 5, loc: waiting_placement}
+  absent_facts:
+    # The A/P "c/w lasix 40 IV BID" is copied forward; the MAR shows oral torsemide only.
+    - {day: 4, loc: iv_diuretic}
+    - {day: 5, loc: iv_diuretic}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: weak, 6: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, shock, cardiogenic shock]
+  traps: [copy_forward_plan, held_dose, mar_contradicts_note]

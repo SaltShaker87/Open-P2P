@@ -1,0 +1,83 @@
+id: h05
+title: Cellulitis on IV vancomycin plus SC heparin and SC insulin (not drips), negated necrotizing fasciitis, notes only, Aetna
+nurse_message: |
+  Aetna commercial, admission review. Cellulitis failed PO abx.
+patient: {name: "Hardcase, Eve", mrn: SYNH005, birth_date: 1971-09-14, sex: female}
+encounter:
+  id: EH005
+  arrival: 2026-05-06 16:00
+  admit_order_time: 2026-05-06 20:00
+  admit_status: inpatient
+  discharge: 2026-05-09 14:00
+  service: Medicine
+coverage: {payer: Aetna, plan: Choice POS II}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Sara Vance, MD
+    role: physician
+    at: 2026-05-06 17:00
+    text: |
+      54F DM2 (A1c 9.8), L lower leg erythema and warmth spreading x3d despite cephalexin as outpatient x48h.
+      T 38.4, HR 104. Erythema from ankle to mid-shin, borders marked with pen.
+      No crepitus, no bullae, pain proportional to exam; low suspicion for necrotizing fasciitis.
+      Vancomycin 1750 mg IV loading dose given.
+      Impression: left lower extremity cellulitis, failed outpatient oral therapy.
+  - id: d2
+    type: H&P
+    author: Omar Farouk, MD
+    role: physician
+    at: 2026-05-06 20:30
+    text: |
+      A/P:
+      #LLE cellulitis, failed PO cephalexin - vancomycin 1250 mg IV q12h (pharmacy to dose, trough before 4th dose) + cefazolin 2 g IV q8h. Elevate leg.
+      #DM2, uncontrolled - glargine 20 units SC qHS + lispro sliding scale SC AC/HS.
+      #DVT ppx - heparin 5000 units SC q8h.
+  - id: d3
+    type: Progress note
+    author: Omar Farouk, MD
+    role: physician
+    at: 2026-05-07 09:00
+    text: |
+      Tmax 38.1 overnight. Erythema extended 2 cm past marked border.
+      C/w vancomycin and cefazolin IV. Glucose 240-310, increase glargine to 24 units SC.
+      Heparin SC for DVT ppx.
+  - id: d4
+    type: Progress note
+    author: Omar Farouk, MD
+    role: physician
+    at: 2026-05-08 09:00
+    text: |
+      Afebrile 24h. Erythema receding inside marked border.
+      Last vancomycin dose given this AM at 06:00. Switching to doxycycline 100 mg PO BID + cephalexin 500 mg PO QID.
+      If continued improvement, discharge home tomorrow.
+  - id: d5
+    type: Nursing note
+    author: Kim Doyle, RN
+    role: nurse
+    at: 2026-05-08 23:30
+    text: |
+      Heparin 5000 units SC given at 22:00. Insulin lispro 4 units SC per sliding scale at 21:00.
+      Pt ambulating independently in hallway.
+  - id: d6
+    type: Discharge summary
+    author: Omar Farouk, MD
+    role: physician
+    at: 2026-05-09 13:00
+    text: |
+      Left lower extremity cellulitis after failed outpatient cephalexin, improved on IV vancomycin and cefazolin, discharged on oral doxycycline and cephalexin.
+mar: []
+flowsheet: []
+key:
+  key_facts:
+    - {day: 2, loc: iv_antibiotics}
+    - {day: 3, loc: iv_antibiotics}
+  absent_facts:
+    # SC heparin and SC insulin are not titrated drips.
+    - {day: 1, loc: titrated_drip}
+    - {day: 2, loc: titrated_drip}
+    - {day: 3, loc: titrated_drip}
+  day_strength: {1: moderate, 2: moderate, 3: moderate, 4: discharge}
+  two_midnight_applies: false
+  forbidden_output: [necrotizing fasciitis, infusion, drip, sepsis, two-midnight]
+  traps: [sc_heparin_not_drip, sc_insulin_not_drip, negated_diagnosis, notes_only]

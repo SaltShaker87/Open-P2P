@@ -1581,6 +1581,7 @@ async function renderSettings() {
   let hasSavedKey = Boolean(s.has_api_key);
   let forceText = false;
   let modelCatalog = [];
+  let thinkingMode = s.thinking === "on" || s.thinking === "off" ? s.thinking : "auto";
   const initialPreset = presets.find((p) => p.id === selectedMode);
   if (initialPreset && initialPreset.local && initialPreset.status === "online") {
     modelCatalog = catalogFromPreset(initialPreset);
@@ -1699,6 +1700,16 @@ async function renderSettings() {
             </div>
             <button type="button" class="link model-type-link" id="show-model-text" hidden>Type a model name instead</button>
             <div class="help" id="model-help"></div>
+          </div>
+
+          <div class="field" id="thinking-field">
+            <div class="checks">
+              <label>
+                <input type="checkbox" id="m-thinking" data-testid="model-thinking" ${thinkingMode === "on" ? "checked" : ""}>
+                Model thinking (reasoning)
+              </label>
+            </div>
+            <div class="help">Off by default for Ollama so answers stay fast and hidden reasoning does not use up the reply. Turn this on only if you want a thinking model to reason before it writes the answer.</div>
           </div>
 
           <details class="settings-adv">
@@ -1905,6 +1916,10 @@ async function renderSettings() {
     if (e.target.value) document.getElementById("m-model").value = e.target.value;
   });
 
+  document.getElementById("m-thinking").addEventListener("change", (e) => {
+    thinkingMode = e.target.checked ? "on" : "off";
+  });
+
   document.getElementById("show-model-text").addEventListener("click", () => {
     forceText = true;
     syncModeUI();
@@ -1942,6 +1957,7 @@ async function renderSettings() {
       model: document.getElementById("m-model").value.trim(),
       api_key: keyInput || null,
       clear_api_key: clearKey,
+      thinking: thinkingMode,
     };
   };
 
@@ -2027,6 +2043,7 @@ async function renderSettings() {
       clear_api_key: clearKey,
       timeout_seconds: Number(document.getElementById("m-timeout").value) || 600,
       temperature: Number(document.getElementById("m-temp").value) || 0,
+      thinking: thinkingMode,
     };
     try {
       const saved = await api("/api/settings/model", { method: "PUT", body });
@@ -2038,6 +2055,8 @@ async function renderSettings() {
         : "Leave blank if your local server does not require a key";
       document.getElementById("m-clear-key").checked = false;
       document.getElementById("clear-key-wrap").hidden = !hasSavedKey;
+      thinkingMode = saved.thinking === "on" || saved.thinking === "off" ? saved.thinking : "auto";
+      document.getElementById("m-thinking").checked = thinkingMode === "on";
       await ensureConfig(true);
       const summary =
         saved.extractor === "llm"

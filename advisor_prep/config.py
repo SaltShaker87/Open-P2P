@@ -126,6 +126,31 @@ MODEL_PROVIDERS: list[dict[str, Any]] = [
 ]
 VALID_PROVIDERS = {p["id"] for p in MODEL_PROVIDERS if p["uses_endpoint"]}
 
+# auto: ask Ollama (ports 11434 and 11435) to skip hidden reasoning, and leave every other server alone.
+# off: always ask the server to skip hidden reasoning. on: let a thinking model reason before it answers.
+_THINKING_ON = frozenset({"on", "true", "yes", "1", "enabled"})
+_THINKING_OFF = frozenset({"off", "false", "no", "0", "disabled", "none"})
+
+
+def normalize_thinking(value: Any) -> str:
+    """Return auto, off, or on. Unknown values raise ValueError."""
+    raw = "auto" if value is None else str(value).strip().lower()
+    if raw in _THINKING_ON:
+        return "on"
+    if raw in _THINKING_OFF:
+        return "off"
+    if raw in {"auto", ""}:
+        return "auto"
+    raise ValueError("Model thinking must be off, on, or auto.")
+
+
+def resolved_thinking(value: Any) -> str:
+    """Same as normalize_thinking, but a bad saved value falls back to auto."""
+    try:
+        return normalize_thinking(value)
+    except ValueError:
+        return "auto"
+
 
 @dataclass
 class Settings:
@@ -143,6 +168,7 @@ class Settings:
     model_api_key: str = ""
     model_timeout: float = 600.0
     model_temperature: float = 0.0
+    model_thinking: str = "auto"
     admission_window_hours: float = 12.0
     recert_day: int = 12
     fhir_base_url: str = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"
@@ -181,6 +207,8 @@ class Settings:
             updates["model_timeout"] = float(saved["timeout_seconds"])
         if "temperature" in saved and saved["temperature"] is not None:
             updates["model_temperature"] = float(saved["temperature"])
+        if "thinking" in saved and saved["thinking"] is not None:
+            updates["model_thinking"] = resolved_thinking(saved["thinking"])
         return replace(self, **updates)
 
     def with_fhir_overrides(self, saved: dict[str, Any] | None) -> Settings:
@@ -223,6 +251,7 @@ _MAP = {
     ("model", "api_key"): "model_api_key",
     ("model", "timeout_seconds"): "model_timeout",
     ("model", "temperature"): "model_temperature",
+    ("model", "thinking"): "model_thinking",
     ("timeline", "admission_window_hours"): "admission_window_hours",
     ("timeline", "recert_day"): "recert_day",
     ("fhir", "base_url"): "fhir_base_url",

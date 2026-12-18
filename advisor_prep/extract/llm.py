@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from advisor_prep.config import MODEL_PROVIDERS, Settings
+from advisor_prep.config import MODEL_PROVIDERS, Settings, resolved_thinking
 from advisor_prep.models import Category, ChartBundle, Document, RawFact, SourceRef
 
 log = logging.getLogger(__name__)
@@ -85,10 +85,18 @@ def format_byte_size(n: int | float) -> str:
     return f"{size:.0f} B"
 
 
+def is_ollama_endpoint(url: str) -> bool:
+    """True for Ollama's usual ports: 11434, and 11435 for the local proxy."""
+    try:
+        return urlparse(url).port in _OLLAMA_PORTS
+    except ValueError:
+        return False
+
+
 def ollama_tags_url(base_url: str) -> str | None:
     """Ollama's /api/tags lives beside /v1, and only on the known Ollama ports."""
     parsed = urlparse(base_url)
-    if parsed.port not in _OLLAMA_PORTS or not parsed.hostname or parsed.scheme not in ("http", "https"):
+    if not is_ollama_endpoint(base_url) or not parsed.hostname or parsed.scheme not in ("http", "https"):
         return None
     return f"{parsed.scheme}://{parsed.hostname}:{parsed.port}/api/tags"
 
@@ -185,6 +193,7 @@ def _sort_catalog(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _extract_content(payload: dict[str, Any]) -> str:
+    """Visible answer only. Hidden reasoning is never part of what the user sees."""
     msg = payload["choices"][0]["message"]
     content = msg.get("content")
     if isinstance(content, list):
@@ -193,7 +202,33 @@ def _extract_content(payload: dict[str, Any]) -> str:
     return str(content or "")
 
 
+def _finish_and_content(payload: dict[str, Any]) -> tuple[str, str]:
+    choice = payload["choices"][0]
+    return str(choice.get("finish_reason") or ""), _extract_content(payload)
+
+
+# A thinking model can spend a small max_tokens budget before it writes message.content.
+# One retry gives it room to finish. 8192 is the floor; larger requests grow by 4x.
+_LENGTH_RETRY_FLOOR = 8192
+
+REASONING_EXHAUSTED_MESSAGE = (
+    "The model exhausted its output token limit while reasoning and returned no answer. "
+    "Turn off Model thinking (reasoning) in Settings → AI Model Connection so the model "
+    "writes the answer directly instead of spending the limit on hidden reasoning."
+)
+
+
+class ModelOutputError(RuntimeError):
+    """The model responded, but there is no answer that is safe to show."""
+
+
+def _expanded_max_tokens(max_tokens: int) -> int:
+    return max(int(max_tokens) * 4, _LENGTH_RETRY_FLOOR)
+
+
 def _friendly_http_error(exc: Exception, base_url: str, model: str = "") -> str:
+    if isinstance(exc, ModelOutputError):
+        return str(exc)
     if isinstance(exc, httpx.ConnectError):
         return f"Could not reach {base_url}. Make sure the AI server (or SSH tunnel) is running."
     if isinstance(exc, httpx.TimeoutException):
@@ -237,6 +272,35 @@ class LLMClient:
     def model(self) -> str:
         return self.s.model_name.strip()
 
+    def _reasoning_disabled(self) -> bool:
+        """Whether this request should ask the server not to spend tokens on hidden reasoning.
+
+        auto (the saved default) does this only for Ollama on ports 11434 and 11435.
+        off does it for every server. on never does.
+        """
+        mode = resolved_thinking(self.s.model_thinking)
+        if mode == "on":
+            return False
+        if mode == "off":
+            return True
+        return is_ollama_endpoint(self.base_url)
+
+    def _apply_reasoning_effort(self, body: dict[str, Any]) -> None:
+        if self._reasoning_disabled():
+            body["reasoning_effort"] = "none"
+
+    def _post_chat(self, body: dict[str, Any], req_kwargs: dict[str, Any]) -> httpx.Response:
+        """POST /chat/completions.
+
+        A non-Ollama server that rejects reasoning_effort (HTTP 400 or 422) is retried once without it.
+        Ollama is expected to accept the field, so a 400 from Ollama is left alone.
+        """
+        response = self.http.post("/chat/completions", json=body, **req_kwargs)
+        if response.status_code in (400, 422) and "reasoning_effort" in body and not is_ollama_endpoint(self.base_url):
+            body.pop("reasoning_effort", None)
+            response = self.http.post("/chat/completions", json=body, **req_kwargs)
+        return response
+
     def chat(
         self,
         messages: list[dict[str, str]],
@@ -250,23 +314,38 @@ class LLMClient:
             "temperature": self.s.model_temperature,
             "max_tokens": max_tokens,
         }
+        self._apply_reasoning_effort(body)
         req_kwargs: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         if schema:
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "facts", "schema": schema, "strict": True},
             }
-        r = self.http.post("/chat/completions", json=body, **req_kwargs)
-        if r.status_code in (400, 422) and schema:
+        response = self._post_chat(body, req_kwargs)
+        if response.status_code in (400, 422) and schema:
             # Some local runtimes only support json_object.
             body["response_format"] = {"type": "json_object"}
-            r = self.http.post("/chat/completions", json=body, **req_kwargs)
-            if r.status_code in (400, 422):
+            response = self._post_chat(body, req_kwargs)
+            if response.status_code in (400, 422):
                 # Some runtimes reject response_format altogether; the system prompt still asks for JSON.
                 body.pop("response_format", None)
-                r = self.http.post("/chat/completions", json=body, **req_kwargs)
-        r.raise_for_status()
-        return _extract_content(r.json())
+                response = self._post_chat(body, req_kwargs)
+        response.raise_for_status()
+        finish, content = _finish_and_content(response.json())
+        if finish == "length" and not content.strip():
+            expanded = _expanded_max_tokens(max_tokens)
+            log.warning(
+                "empty completion hit finish_reason=length at max_tokens=%s; retrying once with max_tokens=%s",
+                max_tokens,
+                expanded,
+            )
+            body["max_tokens"] = expanded
+            retry = self._post_chat(body, req_kwargs)
+            retry.raise_for_status()
+            finish, content = _finish_and_content(retry.json())
+            if not content.strip() and finish == "length":
+                raise ModelOutputError(REASONING_EXHAUSTED_MESSAGE)
+        return content
 
     def list_model_catalog(self, timeout: float = 15.0, *, budget: float | None = None) -> list[dict[str, Any]]:
         """List models from /v1/models. Ollama endpoints also pick up size and parameter count from /api/tags.
@@ -343,7 +422,8 @@ class LLMClient:
                 "temperature": 0.0,
                 "max_tokens": 16,
             }
-            r = self.http.post("/chat/completions", json=body, timeout=timeout)
+            self._apply_reasoning_effort(body)
+            r = self._post_chat(body, {"timeout": timeout})
             r.raise_for_status()
             _extract_content(r.json())
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
@@ -591,10 +671,10 @@ class LLMExtractor:
                 schema=FACT_SCHEMA,
             )
             items = _parse(content)
-        except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, ModelOutputError) as e:
             msg = (
                 _friendly_http_error(e, self.client.base_url, self.client.model)
-                if isinstance(e, httpx.HTTPError)
+                if isinstance(e, httpx.HTTPError | ModelOutputError)
                 else str(e)
             )
             self.errors.append(f"{doc.doc_type} ({doc.doc_id}): {msg}")

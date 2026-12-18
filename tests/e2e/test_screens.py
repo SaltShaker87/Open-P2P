@@ -442,6 +442,11 @@ def test_settings_custom_endpoint_and_live_build(page: Page, tmp_path: Path) -> 
 
         page.click("#test-model")
         expect(page.locator("[data-testid=model-status]")).to_contain_text("Connected in")
+        thinking = page.locator("[data-testid=model-thinking]")
+        expect(thinking).to_be_visible()
+        expect(thinking).not_to_be_checked()
+        thinking.check()
+        expect(thinking).to_be_checked()
         shot(page, "12_settings")
         no_horizontal_scroll(page)
 
@@ -503,8 +508,9 @@ def test_settings_custom_endpoint_and_live_build(page: Page, tmp_path: Path) -> 
         expect(page.locator("[data-testid=ai-result]")).to_contain_text("The AI did not answer this item")
         page.locator("[data-testid=ai-result]").screenshot(path="test-results/screens/21_medicare_map_ai.png")
 
-        # Switch back to offline baseline
+        # Switch back to offline baseline. The thinking switch stays on after a reload of Settings.
         page.click("[data-nav=settings]")
+        expect(page.locator("[data-testid=model-thinking]")).to_be_checked()
         page.click("[data-provider-card=heuristic]")
         page.click("#save-model")
         expect(page.locator("[data-testid=ai-badge]")).to_have_text("Offline baseline")

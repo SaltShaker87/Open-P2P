@@ -30,6 +30,8 @@ from advisor_prep.config import (
     Settings,
     care_items,
     load_settings,
+    normalize_thinking,
+    resolved_thinking,
 )
 from advisor_prep.gather.base import GatherRequest
 from advisor_prep.gather.synthetic import PasteGatherer, TestsetGatherer, list_testset
@@ -127,6 +129,7 @@ class ModelSettingsBody(BaseModel):
     clear_api_key: bool = False
     timeout_seconds: float = Field(default=600.0, ge=5.0, le=3600.0)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    thinking: str | None = None
 
 
 class ModelProbeBody(BaseModel):
@@ -135,6 +138,7 @@ class ModelProbeBody(BaseModel):
     api_key: str | None = None
     clear_api_key: bool = False
     timeout_seconds: float = Field(default=20.0, ge=2.0, le=120.0)
+    thinking: str | None = None
 
 
 class FhirSettingsBody(BaseModel):
@@ -168,6 +172,7 @@ def _model_view(cur: Settings) -> dict[str, Any]:
         "has_api_key": bool(cur.model_api_key),
         "timeout_seconds": cur.model_timeout,
         "temperature": cur.model_temperature,
+        "thinking": resolved_thinking(cur.model_thinking),
         "model_label": _model_label(cur),
         "data_mode": cur.data_mode,
         "local_only_enforced": not cur.synthetic_only,
@@ -399,15 +404,19 @@ def create_app(
             key = body.api_key
         else:
             key = cur.model_api_key
-        return cur.with_model_overrides(
-            {
-                "extractor": "llm",
-                "base_url": url,
-                "model": body.model.strip() if body.model.strip() else cur.model_name,
-                "api_key": key,
-                "timeout_seconds": body.timeout_seconds,
-            }
-        )
+        overrides: dict[str, Any] = {
+            "extractor": "llm",
+            "base_url": url,
+            "model": body.model.strip() if body.model.strip() else cur.model_name,
+            "api_key": key,
+            "timeout_seconds": body.timeout_seconds,
+        }
+        if body.thinking is not None:
+            try:
+                overrides["thinking"] = normalize_thinking(body.thinking)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
+        return cur.with_model_overrides(overrides)
 
     @app.get("/api/settings/model")
     def get_model_settings(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
@@ -459,6 +468,13 @@ def create_app(
             api_key = body.api_key
         else:
             api_key = cur.model_api_key
+        if body.thinking is None:
+            thinking = resolved_thinking(cur.model_thinking)
+        else:
+            try:
+                thinking = normalize_thinking(body.thinking)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
         saved = {
             "extractor": body.extractor,
             "provider": body.provider,
@@ -467,6 +483,7 @@ def create_app(
             "api_key": api_key,
             "timeout_seconds": body.timeout_seconds,
             "temperature": body.temperature,
+            "thinking": thinking,
         }
         store.set_setting("model", saved, username=u["username"])
         suffix = f": {model_name}" if body.extractor == "llm" else ""
@@ -903,7 +920,7 @@ def create_app(
 
     @app.post("/api/cases/{case_id}/ask")
     def ask(case_id: str, body: TextBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
-        from advisor_prep.extract.llm import LLMClient, LocalOnlyError, ask_question
+        from advisor_prep.extract.llm import LLMClient, LocalOnlyError, ModelOutputError, ask_question
 
         _, _, brief = load(case_id)
         brief = need_brief(brief)
@@ -919,6 +936,8 @@ def create_app(
             answer = ask_question(client, body.text, facts_text)
         except LocalOnlyError as e:
             raise HTTPException(403, str(e)) from e
+        except ModelOutputError as e:
+            raise HTTPException(503, str(e)) from e
         except Exception as e:
             raise HTTPException(503, f"Model not reachable at {cur.model_base_url}: {type(e).__name__}") from e
         problems = engine.check_free_text(answer, brief.context())

@@ -23,6 +23,10 @@ model = "nvidia/Nemotron-3.5-Bolt-74B-A9B"
 api_key = ""
 timeout_seconds = 600
 temperature = 0.0
+# auto = skip hidden reasoning on Ollama (ports 11434 and 11435) only.
+# off = always ask the server to skip hidden reasoning.
+# on = let a thinking model reason before it answers.
+thinking = "auto"
 
 [timeline]
 # A two-midnight expectation counts as "documented at the time of the admission decision" when the

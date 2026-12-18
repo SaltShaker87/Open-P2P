@@ -19,6 +19,13 @@ def new_case(client: TestClient, case_id: str = "c01", **extra: str) -> str:
     return r.json()["id"]
 
 
+def test_synthetic_dropdown_includes_standard_and_hard_cases(client: TestClient) -> None:
+    """New case → Synthetic test case is filled from /api/config, which lists both sets."""
+    ids = [row["id"] for row in client.get("/api/config").json()["testset"]]
+    assert [f"c{n:02d}" for n in range(1, 22)] == [i for i in ids if i.startswith("c")]
+    assert [f"h{n:02d}" for n in range(1, 13)] == [i for i in ids if i.startswith("h")]
+
+
 def test_sign_in_required(settings: Settings, store: Store) -> None:
     app = create_app(settings, store, sync_build=True, start_background=False)
     with TestClient(app) as c:

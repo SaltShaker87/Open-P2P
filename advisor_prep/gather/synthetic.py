@@ -26,6 +26,22 @@ from advisor_prep.models import (
 )
 
 TESTSET_DIR = ROOT / "testset" / "cases"
+# Harder cases written independently of the heuristic extractor (messier notes, more traps).
+HARD_DIR = ROOT / "testset" / "hard"
+CASE_SETS: dict[str, list[Path]] = {
+    "standard": [TESTSET_DIR],
+    "hard": [HARD_DIR],
+    "all": [TESTSET_DIR, HARD_DIR],
+}
+
+
+def case_files(directories: Path | list[Path] | None = None) -> list[Path]:
+    """All case files in the given folders (default: every case set)."""
+    if directories is None:
+        directories = CASE_SETS["all"]
+    elif isinstance(directories, Path):
+        directories = [directories]
+    return [p for d in directories for p in sorted(d.glob("*.yaml"))]
 
 
 def _dt(v: Any) -> datetime:
@@ -193,24 +209,24 @@ def load_case_file(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text())
 
 
-def list_testset(directory: Path = TESTSET_DIR) -> list[dict[str, Any]]:
+def list_testset(directory: Path | list[Path] | None = None) -> list[dict[str, Any]]:
     out = []
-    for p in sorted(directory.glob("*.yaml")):
+    for p in case_files(directory):
         d = load_case_file(p)
         out.append({"id": d["id"], "title": d.get("title", d["id"]), "path": str(p)})
     return out
 
 
 class TestsetGatherer:
-    """Loads one synthetic case from testset/cases by id (patient_id = case id)."""
+    """Loads one synthetic case from testset/cases or testset/hard by id (patient_id = case id)."""
 
     name = "synthetic"
 
-    def __init__(self, directory: Path = TESTSET_DIR):
-        self.dir = directory
+    def __init__(self, directory: Path | list[Path] | None = None):
+        self.dirs = directory
 
     def gather(self, request: GatherRequest) -> ChartBundle:
-        for p in sorted(self.dir.glob("*.yaml")):
+        for p in case_files(self.dirs):
             d = load_case_file(p)
             if d["id"] == request.patient_id:
                 b = bundle_from_case(d)

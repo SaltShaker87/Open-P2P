@@ -19,7 +19,7 @@ from advisor_prep.config import ROOT, load_settings
 from advisor_prep.extract.heuristic import HeuristicExtractor
 from advisor_prep.gather.fhir import FhirError
 from advisor_prep.gather.fhir_bundle import load_fhir_bundle
-from advisor_prep.gather.synthetic import TESTSET_DIR, TestsetGatherer
+from advisor_prep.gather.synthetic import TestsetGatherer, case_files
 from advisor_prep.injection_guard import scan_documents
 from advisor_prep.models import ChartBundle
 from advisor_prep.pipeline import Brief, build_brief
@@ -43,17 +43,16 @@ def output_root(explicit: Path | None) -> Path:
 
 def list_cases() -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    if TESTSET_DIR.is_dir():
-        for path in sorted(TESTSET_DIR.glob("*.yaml")):
-            data = yaml.safe_load(path.read_text()) or {}
-            rows.append(
-                {
-                    "id": str(data.get("id") or path.stem),
-                    "kind": "testset",
-                    "title": str(data.get("title") or ""),
-                    "path": str(path.relative_to(ROOT)),
-                }
-            )
+    for path in case_files():
+        data = yaml.safe_load(path.read_text()) or {}
+        rows.append(
+            {
+                "id": str(data.get("id") or path.stem),
+                "kind": "testset",
+                "title": str(data.get("title") or ""),
+                "path": str(path.relative_to(ROOT)),
+            }
+        )
     if FIXTURE_DIR.is_dir():
         for path in sorted(FIXTURE_DIR.glob("*.json")):
             rows.append(
@@ -350,7 +349,7 @@ def _bundle_from_case(case_id: str) -> tuple[ChartBundle, dict[str, str]]:
             raise AgentError(str(e), code=1) from e
         return bundle, {"kind": "fhir-bundle", "id": case_id, "path": str(fixture.relative_to(ROOT))}
     bundle = _testset_bundle(case_id)
-    rel = next((p.relative_to(ROOT) for p in TESTSET_DIR.glob("*.yaml") if p.name.startswith(case_id)), None)
+    rel = next((p.relative_to(ROOT) for p in case_files() if p.name.startswith(case_id)), None)
     return bundle, {"kind": "testset", "id": case_id, "path": str(rel or f"testset/cases/{case_id}")}
 
 

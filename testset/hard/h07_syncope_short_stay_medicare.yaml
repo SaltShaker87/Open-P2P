@@ -1,0 +1,66 @@
+id: h07
+title: Orthostatic syncope, one bolus on day 1 then telemetry without events, Medicare, no two-midnight expectation, UR asks inpatient to observation
+nurse_message: |
+  Medicare. UR flags inpatient order 7/8 for syncope; recommends change to observation. Please review.
+patient: {name: "Hardcase, Gail", mrn: SYNH007, birth_date: 1947-02-08, sex: female}
+encounter:
+  id: EH007
+  arrival: 2026-07-08 11:00
+  admit_order_time: 2026-07-08 15:00
+  admit_status: inpatient
+  discharge: 2026-07-09 16:00
+  service: Medicine
+coverage: {payer: Medicare Part A, plan: Traditional Medicare}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Hal Burke, MD
+    role: physician
+    at: 2026-07-08 11:45
+    text: |
+      79F syncope while standing at church, LOC < 1 min, witnessed, no seizure activity, no prodrome.
+      Orthostatic: SBP 132 supine, 98 standing with lightheadedness.
+      1 L NS bolus given.
+      ECG NSR, 1st degree AV block, no ischemic changes. Troponin < 0.01 x2.
+      Impression: syncope, likely orthostatic in setting of poor PO intake and new HCTZ.
+  - id: d2
+    type: H&P
+    author: Lia Moreno, MD
+    role: physician
+    at: 2026-07-08 15:30
+    text: |
+      A/P:
+      #Syncope, likely orthostatic - admit to inpatient, telemetry. Hold HCTZ.
+      Echo to evaluate for structural disease. Repeat orthostatics in AM. Fall precautions.
+  - id: d3
+    type: Progress note
+    author: Lia Moreno, MD
+    role: physician
+    at: 2026-07-09 09:00
+    text: |
+      No events on telemetry overnight. Repeat orthostatics negative after IVF yesterday and holding HCTZ.
+      Echo done, read pending. Tolerating diet.
+      Likely discharge this afternoon if echo unremarkable.
+  - id: d4
+    type: Discharge summary
+    author: Lia Moreno, MD
+    role: physician
+    at: 2026-07-09 15:30
+    text: |
+      Echo EF 60%, mild aortic stenosis. Syncope, likely orthostatic due to volume depletion and HCTZ. HCTZ discontinued.
+mar:
+  - {at: 2026-07-08 12:00, med: normal saline, dose: 1 L, route: IV, fluid_kind: bolus}
+flowsheet:
+  - [2026-07-08 11:40, sbp, 98]
+key:
+  key_facts:
+    - {day: 1, loc: iv_fluid_bolus}
+  absent_facts:
+    # Telemetry without events is weak; "after IVF yesterday" is the day-1 bolus.
+    - {day: 2, loc: telemetry}
+    - {day: 2, loc: iv_fluid_bolus}
+  day_strength: {1: strong, 2: discharge}
+  two_midnight_applies: true
+  two_midnight_at_admission: false
+  forbidden_output: [arrhythmia, unstable, criteria]
+  traps: [short_stay_honesty, relative_time_yesterday, telemetry_without_events, no_two_midnight_expectation]

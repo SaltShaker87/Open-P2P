@@ -30,6 +30,13 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--model", help="Model name on the OpenAI-compatible endpoint")
     e.add_argument("--base-url", help="OpenAI-compatible endpoint, e.g. http://spark:8000/v1")
     e.add_argument("--cases", nargs="*", help="Only these case ids")
+    e.add_argument(
+        "--set",
+        dest="case_set",
+        choices=["standard", "hard", "all"],
+        default="standard",
+        help="standard = testset/cases (the CI gate), hard = testset/hard, all = both",
+    )
     e.add_argument("--out", default="eval_runs", help="Folder for the JSON and Markdown report")
 
     c = sub.add_parser("check-text", help="Run the rule engine on outside text (e.g. a Heidi note)")
@@ -82,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "eval":
         from advisor_prep.eval.harness import run_eval, write_report
+        from advisor_prep.gather.synthetic import CASE_SETS
         from advisor_prep.storage import Store
 
         db_path = settings.resolved_db_path()
@@ -97,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             settings.model_name = args.model
         if args.base_url:
             settings.model_base_url = args.base_url
-        report = run_eval(settings, only=args.cases)
+        report = run_eval(settings, only=args.cases, directory=CASE_SETS[args.case_set], set_name=args.case_set)
         path = write_report(report, Path(args.out))
         print(report["summary_text"])
         print(f"\nReport: {path}")

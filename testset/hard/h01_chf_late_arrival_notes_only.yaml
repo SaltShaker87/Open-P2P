@@ -1,0 +1,103 @@
+id: h01
+title: CHF, arrives 21:40 so the H&P is already day 2, notes only (no MAR or flowsheet), "HD#" labels off by one, Cigna
+nurse_message: |
+  Cigna continued stay review for 3/12. Pt was on IV lasix, now PO? Please review.
+patient: {name: "Hardcase, Abe", mrn: SYNH001, birth_date: 1958-10-02, sex: male}
+encounter:
+  id: EH001
+  arrival: 2026-03-09 21:40
+  admit_order_time: 2026-03-10 01:15
+  admit_status: inpatient
+  discharge: 2026-03-13 11:00
+  service: Medicine
+coverage: {payer: Cigna, plan: Open Access Plus}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Rae Okafor, MD
+    role: physician
+    at: 2026-03-09 22:35
+    text: |
+      CC: SOB x 3 days
+      HPI: 67M w/ HFrEF (EF 25%), CKD3, poor diet adherence, p/w 3d progressive DOE, orthopnea (3 pillows), 8 lb wt gain.
+      Exam: JVP to angle of jaw, bibasilar crackles, 2+ pitting edema to knees.
+      SpO2 86% on RA on arrival, placed on 4L NC with SpO2 up to 93%.
+      BNP 2,340. CXR with pulmonary vascular congestion and small bilateral effusions.
+      ED course: Lasix 80 mg IV x1 given at 22:10 with 600 mL UOP.
+      Impression: acute on chronic systolic heart failure.
+      Dispo: admit to medicine.
+  - id: d2
+    type: H&P
+    author: Tom Brandt, MD
+    role: physician
+    at: 2026-03-10 01:40
+    text: |
+      Admission H&P - Hospital Day 1
+      67M with HFrEF (EF 25%) and CKD3 admitted with volume overload. See ED note for HPI.
+      Vitals: HR 96, BP 138/84, RR 24, SpO2 93% on 4L NC.
+      A/P:
+      #Acute on chronic systolic heart failure - volume overloaded, ~8 lb above dry weight.
+       - Lasix 80 mg IV BID, strict I/O, daily weights, 2 g Na restriction
+       - Remains on 4L NC, wean as tolerated for SpO2 > 92%
+       - Hold home metoprolol succinate while decompensated
+      #CKD3 - Cr 1.9, baseline 1.5, trend with diuresis
+      Expect stay to cross at least 2 midnights given need for IV diuresis and oxygen.
+  - id: d3
+    type: Progress note
+    author: Tom Brandt, MD
+    role: physician
+    at: 2026-03-11 08:50
+    text: |
+      Progress Note - HD#2
+      S: Breathing better, still 2-pillow orthopnea. Net -2.1 L since admission. Wt 96.4 kg (from 98.9).
+      O: T 36.8 HR 88 BP 112/70 RR 20 SpO2 94% on 3L NC. Desats to 87% on 2L with ambulation, back up to 3L.
+      Cr 2.0.
+      A/P:
+      #ADHF - improving but still overloaded. C/w Lasix 80 IV BID. Consider metolazone if UOP drops.
+      #Hypoxia - still requiring 3L NC, wean as tolerated.
+      #AKI on CKD3 - Cr 2.0, likely cardiorenal, monitor.
+  - id: d4
+    type: Progress note
+    author: Tom Brandt, MD
+    role: physician
+    at: 2026-03-12 09:10
+    text: |
+      Progress Note - HD#3
+      S: Slept flat overnight. Net -4.6 L total. Wt 94.1 kg.
+      O: SpO2 95% on RA at rest and with ambulation. Weaned off O2 overnight. Cr 1.8.
+      Last dose of Lasix 80 IV was given last evening.
+      A/P:
+      #ADHF - near euvolemic. Transition to torsemide 40 mg PO daily starting today. Observe 24h on oral regimen.
+      #CKD3 - Cr improving to 1.8.
+  - id: d5
+    type: PT note
+    author: Gina Russo, DPT
+    role: pt
+    at: 2026-03-12 14:00
+    text: |
+      Ambulated 300 ft independently, SpO2 94-96% on RA. No skilled PT needs. Recommend home without services.
+  - id: d6
+    type: Discharge summary
+    author: Tom Brandt, MD
+    role: physician
+    at: 2026-03-13 10:30
+    text: |
+      Acute on chronic systolic heart failure, diuresed 4.6 L with IV furosemide, transitioned to torsemide 40 mg PO daily.
+      Discharged home. Follow up in heart failure clinic in 7 days.
+mar: []
+flowsheet: []
+key:
+  key_facts:
+    - {day: 1, loc: vital_acted_on}
+    - {day: 3, loc: iv_diuretic}
+    - {day: 3, loc: oxygen}
+    - {day: 4, loc: room_air, allow_lower: true}
+  absent_facts:
+    # "Last dose of Lasix 80 IV was given last evening" happened on day 3, not day 4.
+    - {day: 4, loc: iv_diuretic}
+    - {day: 4, loc: oxygen}
+  day_strength: {1: strong, 2: strong, 3: strong, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [two-midnight, 2 midnights, respiratory failure, cardiogenic shock]
+  traps: [late_evening_arrival, hd_label_mismatch, relative_time_last_evening, notes_only, abbreviations,
+          commercial_two_midnight_bait]

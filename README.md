@@ -210,6 +210,13 @@ regress.
 Note: the heuristic baseline and the test set were written together, so its perfect score shows the harness
 and rules work, not that the heuristic generalizes. The test set's job is to compare models on the Spark.
 
+A second, harder set in [testset/hard/](testset/hard/) (12 cases, draft) was written independently of the
+heuristic, with messier notes and notes-only charts. It is not part of the CI gate:
+
+```bash
+uv run advisor-prep eval --set hard
+```
+
 ## Epic (FHIR R4) chart gatherer
 
 [advisor_prep/gather/fhir.py](advisor_prep/gather/fhir.py) implements the SMART backend-services flow

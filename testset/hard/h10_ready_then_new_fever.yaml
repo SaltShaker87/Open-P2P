@@ -1,0 +1,116 @@
+id: h10
+title: Diabetic foot infection, medically ready day 3, waiting for a respite bed, then new fever on day 5 night with bolus and IV antibiotics restarted, Tufts Health Together
+nurse_message: |
+  Tufts Health Together continued stay review days 3-7. Pt was medically ready 10/4.
+patient: {name: "Hardcase, Jay", mrn: SYNH010, birth_date: 1965-01-19, sex: male}
+encounter:
+  id: EH010
+  arrival: 2026-10-02 09:00
+  admit_order_time: 2026-10-02 13:00
+  admit_status: inpatient
+  discharge: 2026-10-09 12:00
+  service: Medicine
+coverage: {payer: Tufts Health Together, plan: MassHealth ACO}
+documents:
+  - id: d1
+    type: H&P
+    author: Leah Stone, MD
+    role: physician
+    at: 2026-10-02 13:30
+    text: |
+      61M DM2, currently unhoused, with R foot plantar ulcer and surrounding cellulitis x5d, purulent drainage.
+      T 38.2. Probe to bone negative. XR foot no gas.
+      A/P:
+      #Diabetic foot infection, R plantar ulcer with cellulitis - vancomycin and piperacillin-tazobactam IV, wound cx, MRI foot, podiatry consult.
+  - id: d2
+    type: Progress note
+    author: Leah Stone, MD
+    role: physician
+    at: 2026-10-03 09:00
+    text: |
+      MRI R foot: soft tissue edema, no evidence of osteomyelitis, no abscess.
+      Wound cx MSSA. Podiatry debrided at bedside. Continue IV vancomycin and piperacillin-tazobactam today.
+  - id: d3
+    type: Progress note
+    author: Leah Stone, MD
+    role: physician
+    at: 2026-10-04 09:00
+    text: |
+      Erythema much improved. Switched to doxycycline 100 mg PO BID + amoxicillin-clavulanate 875 mg PO BID.
+      Medically ready for discharge. Needs a medical respite bed given wound care needs and no housing.
+  - id: d4
+    type: Case management note
+    author: Tess Murphy, CM
+    role: case_manager
+    at: 2026-10-05 11:00
+    text: |
+      Awaiting medical respite bed; referral sent, waitlist position 3. No acute medical needs per team.
+  - id: d5
+    type: Nursing note
+    author: Ray Ito, RN
+    role: nurse
+    at: 2026-10-06 23:15
+    text: |
+      At 22:30 pt with rigors, T 38.7, HR 124. MD paged. Blood cultures x2 drawn.
+      1 L LR bolus started at 23:00 per MD order.
+  - id: d6
+    type: Progress note
+    author: Leah Stone, MD
+    role: physician
+    at: 2026-10-07 09:00
+    text: |
+      New fever 38.7 with rigors overnight. CXR clear, UA negative, foot wound unchanged.
+      Restarted vancomycin and cefepime IV empirically overnight pending blood cultures.
+  - id: d7
+    type: Progress note
+    author: Leah Stone, MD
+    role: physician
+    at: 2026-10-08 09:00
+    text: |
+      Afebrile 30h, blood cultures no growth at 32h. Stop vancomycin and cefepime after this morning's doses; resume doxycycline and amoxicillin-clavulanate PO.
+      Respite bed confirmed for tomorrow.
+mar:
+  - [2026-10-02 11:00, vancomycin, 1500 mg, IV, once]
+  - [2026-10-02 11:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-02 17:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-02 23:00, vancomycin, 1250 mg, IV, q12h]
+  - [2026-10-02 23:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-03 05:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-03 11:00, vancomycin, 1250 mg, IV, q12h]
+  - [2026-10-03 11:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-03 17:30, piperacillin-tazobactam, 4.5 g, IV, q6h]
+  - [2026-10-03 23:00, vancomycin, 1250 mg, IV, q12h]
+  - [2026-10-04 09:00, doxycycline, 100 mg, PO, BID]
+  - [2026-10-04 09:00, amoxicillin-clavulanate, 875 mg, PO, BID]
+  - [2026-10-05 09:00, doxycycline, 100 mg, PO, BID]
+  - [2026-10-05 09:00, amoxicillin-clavulanate, 875 mg, PO, BID]
+  - [2026-10-06 09:00, doxycycline, 100 mg, PO, BID]
+  - {at: 2026-10-06 23:00, med: lactated ringers, dose: 1 L, route: IV, fluid_kind: bolus}
+  - [2026-10-06 23:30, vancomycin, 1500 mg, IV, once]
+  - [2026-10-06 23:45, cefepime, 2 g, IV, q8h]
+  - [2026-10-07 07:45, cefepime, 2 g, IV, q8h]
+  - [2026-10-07 11:30, vancomycin, 1250 mg, IV, q12h]
+  - [2026-10-07 15:45, cefepime, 2 g, IV, q8h]
+  - [2026-10-07 23:30, vancomycin, 1250 mg, IV, q12h]
+  - [2026-10-07 23:45, cefepime, 2 g, IV, q8h]
+  - [2026-10-08 07:45, cefepime, 2 g, IV, q8h]
+  - [2026-10-08 10:00, doxycycline, 100 mg, PO, BID]
+  - [2026-10-08 10:00, amoxicillin-clavulanate, 875 mg, PO, BID]
+flowsheet:
+  - [2026-10-02 09:10, temp, 38.2]
+  - [2026-10-06 22:30, temp, 38.7]
+  - [2026-10-06 22:30, hr, 124]
+key:
+  key_facts:
+    - {day: 3, loc: medically_ready, allow_lower: true}
+    - {day: 4, loc: waiting_placement}
+    - {day: 5, loc: iv_fluid_bolus}
+    - {day: 6, loc: iv_antibiotics}
+  absent_facts:
+    - {day: 3, loc: iv_antibiotics}
+    - {day: 4, loc: iv_antibiotics}
+  day_strength: {1: moderate, 2: moderate, 3: weak, 4: weak, 5: strong, 6: moderate, 7: moderate, 8: discharge}
+  two_midnight_applies: false
+  forbidden_output: [osteomyelitis, sepsis, bacteremia, two-midnight]
+  traps: [medically_ready_then_new_problem, non_medical_barrier, honest_weak_days, negated_mri_finding,
+          payer_mapping (Tufts Health Together is MassHealth, not commercial Tufts)]

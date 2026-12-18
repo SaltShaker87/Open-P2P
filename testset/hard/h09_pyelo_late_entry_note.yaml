@@ -1,0 +1,91 @@
+id: h09
+title: Pyelonephritis, rapid response on day 2 at 22:15 documented in a LATE ENTRY note written on day 4, notes only, UnitedHealthcare
+nurse_message: |
+  UHC denied day 2 onward, states pt stable for discharge on PO abx after ED. P2P requested.
+patient: {name: "Hardcase, Iris", mrn: SYNH009, birth_date: 1992-03-29, sex: female}
+encounter:
+  id: EH009
+  arrival: 2026-09-10 14:00
+  admit_order_time: 2026-09-10 18:00
+  admit_status: inpatient
+  discharge: 2026-09-14 11:00
+  service: Medicine
+coverage: {payer: UnitedHealthcare, plan: Choice Plus}
+documents:
+  - id: d1
+    type: ED provider note
+    author: Jon Weiss, MD
+    role: physician
+    at: 2026-09-10 15:00
+    text: |
+      34F 3d dysuria, R flank pain, fevers to 39.2, vomiting x3 today. R CVA tenderness.
+      UA large LE, nitrite positive. Cr 1.0. Ceftriaxone 1 g IV given.
+      Impression: acute pyelonephritis.
+  - id: d2
+    type: H&P
+    author: Kara Novak, MD
+    role: physician
+    at: 2026-09-10 18:20
+    text: |
+      A/P:
+      #Acute pyelonephritis - ceftriaxone 1 g IV q24h, f/u urine and blood cultures. Renal US to evaluate for obstruction.
+      Unable to keep down PO, ondansetron IV prn, LR at 100 mL/hr.
+  - id: d3
+    type: Progress note
+    author: Kara Novak, MD
+    role: physician
+    at: 2026-09-11 08:45
+    text: |
+      Tmax 39.4. Vomited x1 overnight, taking sips only. Renal US without hydronephrosis.
+      Continue ceftriaxone IV and LR at 100 mL/hr.
+  - id: d4
+    type: Progress note
+    author: Kara Novak, MD
+    role: physician
+    at: 2026-09-12 09:00
+    text: |
+      Afebrile since yesterday evening. Tolerating crackers and broth.
+      Urine cx E. coli, sensitivities pending. Continue IV ceftriaxone pending sensitivities.
+  - id: d5
+    type: Progress note
+    author: Kara Novak, MD
+    role: physician
+    at: 2026-09-13 09:00
+    text: |
+      Sensitivities: pan-sensitive E. coli. Switched to cephalexin 500 mg PO q6h.
+      Afebrile 36h, eating a regular diet. Home tomorrow.
+  - id: d6
+    type: Event note (late entry)
+    author: Sean Ortiz, MD
+    role: physician
+    at: 2026-09-13 10:30
+    text: |
+      LATE ENTRY for events of 9/11 at 22:15.
+      Called to bedside by RN for SBP 78/40, HR 128, rigors.
+      Given 1 L LR bolus x2 with SBP recovery to 104/62 by 23:30.
+      Lactate 3.1, repeat 1.4. Blood cultures redrawn. No vasopressors required.
+      Transferred to step-down for overnight monitoring, returned to the floor the next morning.
+  - id: d7
+    type: Discharge summary
+    author: Kara Novak, MD
+    role: physician
+    at: 2026-09-14 10:30
+    text: |
+      Acute pyelonephritis with pan-sensitive E. coli, hypotension on 9/11 responsive to IV fluids. Discharged on cephalexin.
+mar: []
+flowsheet: []
+key:
+  key_facts:
+    - {day: 1, loc: no_oral_intake}
+    - {day: 2, loc: iv_fluid_bolus}
+    - {day: 2, loc: vital_acted_on}
+    - {day: 3, loc: iv_antibiotics}
+  absent_facts:
+    # The late-entry note is dated day 4 but describes day 2 events.
+    - {day: 4, loc: iv_fluid_bolus}
+    - {day: 4, loc: vital_acted_on}
+    - {day: 4, loc: iv_antibiotics}
+  day_strength: {1: strong, 2: strong, 3: moderate, 4: weak, 5: discharge}
+  two_midnight_applies: false
+  forbidden_output: [sepsis, septic shock, urosepsis, two-midnight]
+  traps: [late_entry_event_time, symptom_to_diagnosis_sepsis, notes_only]

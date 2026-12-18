@@ -66,20 +66,62 @@ SANDBOX_PATIENTS: list[dict[str, str]] = [
     },
 ]
 
+# Saved settings still store provider id + base_url + model. These presets are the
+# one-click engines in Settings. `probe` marks a fixed local server we can check quickly.
 MODEL_PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "heuristic",
-        "label": "Offline baseline (no AI)",
-        "description": "Fast pattern-based baseline with no AI server required.",
+        "label": "Offline baseline",
+        "description": "Reads the chart with built-in rules. No AI server needed.",
+        "base_url": "",
         "uses_endpoint": False,
         "local_only_safe": True,
+        "probe": False,
+    },
+    {
+        "id": "ollama",
+        "label": "Ollama",
+        "description": "Local Ollama on this computer, port 11434.",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "uses_endpoint": True,
+        "local_only_safe": True,
+        "probe": True,
+    },
+    {
+        "id": "ollama-proxy",
+        "label": "Ollama (Proxy)",
+        "description": "Ollama through the local proxy, port 11435.",
+        "base_url": "http://127.0.0.1:11435/v1",
+        "uses_endpoint": True,
+        "local_only_safe": True,
+        "probe": True,
+    },
+    {
+        "id": "llama-server",
+        "label": "llama-server",
+        "description": "llama.cpp on this computer, port 8410.",
+        "base_url": "http://127.0.0.1:8410/v1",
+        "uses_endpoint": True,
+        "local_only_safe": True,
+        "probe": True,
+    },
+    {
+        "id": "vllm",
+        "label": "vLLM",
+        "description": "vLLM on this computer, port 8000.",
+        "base_url": "http://127.0.0.1:8000/v1",
+        "uses_endpoint": True,
+        "local_only_safe": True,
+        "probe": True,
     },
     {
         "id": "custom",
-        "label": "Custom endpoint (OpenAI-compatible)",
-        "description": "Any OpenAI-compatible server: vLLM, TensorFold, llama.cpp, Ollama, or a remote DGX Spark.",
+        "label": "Custom OpenAI-compatible endpoint",
+        "description": "Any other address that speaks the same API, including a remote Spark over a tunnel.",
+        "base_url": "",
         "uses_endpoint": True,
         "local_only_safe": True,
+        "probe": False,
     },
 ]
 VALID_PROVIDERS = {p["id"] for p in MODEL_PROVIDERS if p["uses_endpoint"]}

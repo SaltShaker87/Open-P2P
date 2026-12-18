@@ -1538,27 +1538,73 @@ async function renderRecords(tab = "access") {
 
 // ------------------------------------------------------------------ screens: settings
 
+function normalizeEngineUrl(url) {
+  return String(url || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/(chat\/completions|models)$/, "");
+}
+
+function resolveEngineMode(saved, presets) {
+  if (saved.extractor !== "llm") return "heuristic";
+  if (presets.some((p) => p.id === saved.provider && p.uses_endpoint)) return saved.provider;
+  const url = normalizeEngineUrl(saved.base_url);
+  const match = presets.find((p) => p.local && normalizeEngineUrl(p.base_url) === url);
+  return match ? match.id : "custom";
+}
+
+function catalogFromPreset(preset) {
+  if (preset.details && preset.details.length) return preset.details;
+  return (preset.models || []).map((id) => ({ id, embedding: /embed/i.test(id) }));
+}
+
 async function renderSettings() {
   await ensureConfig();
   setNav("settings");
-  const [s, fhir, updates] = await Promise.all([
+  const [s, fhir, updates, presetPayload] = await Promise.all([
     api("/api/settings/model"),
     api("/api/settings/fhir"),
     api("/api/settings/updates"),
+    api("/api/settings/model/presets").catch(() => null),
   ]);
-  let selectedMode = s.extractor === "llm" ? s.provider || "custom" : "heuristic";
+  const presets =
+    presetPayload && presetPayload.presets && presetPayload.presets.length
+      ? presetPayload.presets
+      : (s.providers || []).map((p) => ({
+          ...p,
+          local: Boolean(p.probe),
+          status: p.uses_endpoint ? "custom" : "ready",
+          models: [],
+          details: [],
+        }));
+  let selectedMode = resolveEngineMode(s, presets);
   let hasSavedKey = Boolean(s.has_api_key);
+  let forceText = false;
+  let modelCatalog = [];
+  const initialPreset = presets.find((p) => p.id === selectedMode);
+  if (initialPreset && initialPreset.local && initialPreset.status === "online") {
+    modelCatalog = catalogFromPreset(initialPreset);
+  }
 
   const privacyText = s.local_only_enforced
     ? "Real-patient mode: only AI servers on the local hospital network are allowed. External addresses are blocked."
     : "Synthetic mode (fake patients only): any custom endpoint is allowed for testing, including a local server or remote DGX Spark over an SSH tunnel.";
 
-  const providerCards = (s.providers || [])
+  const statusPill = (p) => {
+    if (!p.local) return "";
+    const online = p.status === "online";
+    return `<span class="engine-status ${online ? "online" : "offline"}" data-testid="engine-status-${esc(p.id)}" title="${esc(p.error || "")}">${online ? "Online" : "Offline"}</span>`;
+  };
+
+  const providerCards = presets
     .map(
       (p) => `<label class="provider-card${p.id === selectedMode ? " on" : ""}" data-provider-card="${esc(p.id)}">
         <input type="radio" name="m-mode" value="${esc(p.id)}" ${p.id === selectedMode ? "checked" : ""}>
-        <div>
-          <div class="provider-title">${esc(p.label)}</div>
+        <div class="provider-card-main">
+          <div class="provider-title-row">
+            <div class="provider-title">${esc(p.label)}</div>
+            ${statusPill(p)}
+          </div>
           <div class="provider-desc">${esc(p.description)}</div>
         </div>
       </label>`,
@@ -1628,10 +1674,10 @@ async function renderSettings() {
         <div class="theme-options">${themeCards}</div>
       </section>
 
-      <form class="card" id="model-form">
+      <form class="card" id="model-form" data-testid="model-settings">
         <h2 style="margin-bottom:4px">AI Model Connection</h2>
         <p class="small muted" style="margin-bottom:12px">
-          Pick how clinical notes are read. Future provider presets (such as cloud providers for fake-data testing) will appear here too.
+          Pick the engine that reads the chart. A green Online mark means that engine is running on this computer and its models can be chosen below.
         </p>
         <div class="provider-options" data-testid="provider-options">${providerCards}</div>
 
@@ -1639,31 +1685,31 @@ async function renderSettings() {
           <div class="field">
             <label for="m-url">Endpoint URL</label>
             <input type="text" inputmode="url" id="m-url" value="${esc(s.base_url || "")}" placeholder="http://127.0.0.1:8000/v1" autocomplete="off">
-            <div class="help">OpenAI-compatible server address (e.g., <span class="mono">http://127.0.0.1:8000/v1</span> or <span class="mono">http://127.0.0.1:11435/v1</span>). If you leave off <span class="mono">/v1</span>, it is added automatically.</div>
+            <div class="help" id="url-help">Choosing a local engine fills this in. For a custom address, include the server URL. If you leave off <span class="mono">/v1</span>, it is added automatically.</div>
           </div>
 
-          <div class="field">
-            <label for="m-model">Model name</label>
-            <div class="inline-field">
+          <div class="field" id="model-field">
+            <label id="model-label" for="m-model">Model name</label>
+            <div class="inline-field" id="model-picker-row" hidden>
+              <select id="m-model-pick" data-testid="model-picker"></select>
+            </div>
+            <div class="inline-field" id="model-text-row">
               <input type="text" id="m-model" value="${esc(s.model || "")}" placeholder="e.g. nvidia/Nemotron-3.5-Bolt-74B-A9B" autocomplete="off">
               <button class="btn" type="button" id="load-models">Load models</button>
             </div>
-            <div id="model-picker-wrap" style="margin-top:8px" hidden>
-              <label for="m-model-pick" class="small muted">Available models from this endpoint</label>
-              <select id="m-model-pick"></select>
-            </div>
-          </div>
-
-          <div class="field">
-            <label for="m-key">API key (optional)</label>
-            <input type="password" id="m-key" value="" placeholder="${hasSavedKey ? "Saved on server — leave blank to keep" : "Leave blank if your local server does not require a key"}" autocomplete="new-password">
-            <div class="checks" id="clear-key-wrap" style="margin-top:6px" ${hasSavedKey ? "" : "hidden"}>
-              <label><input type="checkbox" id="m-clear-key"> Remove saved API key</label>
-            </div>
+            <button type="button" class="link model-type-link" id="show-model-text" hidden>Type a model name instead</button>
+            <div class="help" id="model-help"></div>
           </div>
 
           <details class="settings-adv">
-            <summary>Advanced settings (timeout and temperature)</summary>
+            <summary>Advanced (API key, timeout, temperature)</summary>
+            <div class="field" style="margin-top:10px">
+              <label for="m-key">API key (optional)</label>
+              <input type="password" id="m-key" value="" placeholder="${hasSavedKey ? "Saved on server — leave blank to keep" : "Leave blank if your local server does not require a key"}" autocomplete="new-password">
+              <div class="checks" id="clear-key-wrap" style="margin-top:6px" ${hasSavedKey ? "" : "hidden"}>
+                <label><input type="checkbox" id="m-clear-key"> Remove saved API key</label>
+              </div>
+            </div>
             <div class="settings-adv-grid">
               <div class="field">
                 <label for="m-timeout">Timeout (seconds)</label>
@@ -1765,21 +1811,93 @@ async function renderSettings() {
     statusBox.hidden = false;
   };
 
-  const populateModels = (models) => {
-    const wrap = document.getElementById("model-picker-wrap");
+  const modelOptionLabel = (item) => {
+    const bits = [];
+    if (item.parameter_size) bits.push(item.parameter_size);
+    if (item.size_label) bits.push(item.size_label);
+    if (item.quantization) bits.push(item.quantization);
+    if (item.embedding) bits.push("embedding");
+    return bits.length ? `${item.id} · ${bits.join(" · ")}` : item.id;
+  };
+
+  const asCatalog = (res) => {
+    if (res.details && res.details.length) return res.details;
+    return (res.models || []).map((id) => ({ id, embedding: /embed/i.test(String(id)) }));
+  };
+
+  const paintPill = (preset) => {
+    const pill = document.querySelector(`[data-testid="engine-status-${preset.id}"]`);
+    if (!pill) return;
+    const online = preset.status === "online";
+    pill.textContent = online ? "Online" : "Offline";
+    pill.classList.toggle("online", online);
+    pill.classList.toggle("offline", !online);
+    pill.title = preset.error || "";
+  };
+
+  const populateSelect = () => {
     const sel = document.getElementById("m-model-pick");
-    if (!models || !models.length) {
-      wrap.hidden = true;
-      return;
-    }
     const cur = document.getElementById("m-model").value.trim();
-    sel.innerHTML =
-      `<option value="">Choose a loaded model…</option>` +
-      models.map((m) => `<option value="${esc(m)}" ${m === cur ? "selected" : ""}>${esc(m)}</option>`).join("");
-    wrap.hidden = false;
-    if (!cur && models.length === 1) {
-      document.getElementById("m-model").value = models[0];
-      sel.value = models[0];
+    const chat = modelCatalog.filter((item) => !item.embedding);
+    const embed = modelCatalog.filter((item) => item.embedding);
+    const option = (item) =>
+      `<option value="${esc(item.id)}" ${item.id === cur ? "selected" : ""}>${esc(modelOptionLabel(item))}</option>`;
+    let html = `<option value="">Choose a model…</option>`;
+    if (chat.length && embed.length) {
+      html += `<optgroup label="Chat models">${chat.map(option).join("")}</optgroup>`;
+      html += `<optgroup label="Embedding models (not for reading notes)">${embed.map(option).join("")}</optgroup>`;
+    } else {
+      html += modelCatalog.map(option).join("");
+    }
+    sel.innerHTML = html;
+    if (cur && modelCatalog.some((item) => item.id === cur)) sel.value = cur;
+  };
+
+  const currentPreset = () => presets.find((p) => p.id === selectedMode) || null;
+
+  const syncModeUI = () => {
+    const preset = currentPreset();
+    const uses = preset ? Boolean(preset.uses_endpoint) : selectedMode !== "heuristic";
+    document.getElementById("endpoint-fields").hidden = !uses;
+    document.getElementById("test-model").hidden = !uses;
+    app.querySelectorAll("[data-provider-card]").forEach((card) => {
+      card.classList.toggle("on", card.dataset.providerCard === selectedMode);
+    });
+    const custom = selectedMode === "custom";
+    const online = Boolean(preset && preset.local && preset.status === "online" && modelCatalog.length);
+    const cur = document.getElementById("m-model").value.trim();
+    const curKnown = !cur || modelCatalog.some((item) => item.id === cur);
+    const showDropdown = modelCatalog.length > 0 && (online || custom);
+    const showText = uses && (!showDropdown || custom || forceText || !curKnown);
+    const pickerRow = document.getElementById("model-picker-row");
+    const textRow = document.getElementById("model-text-row");
+    pickerRow.hidden = !showDropdown;
+    textRow.hidden = !showText;
+    const loadBtn = document.getElementById("load-models");
+    loadBtn.hidden = !uses;
+    loadBtn.textContent = custom ? "Load models" : "Refresh";
+    (showDropdown && !showText ? pickerRow : textRow).appendChild(loadBtn);
+    document.getElementById("show-model-text").hidden = !(showDropdown && !showText);
+    const label = document.getElementById("model-label");
+    const dropdownOnly = showDropdown && !showText;
+    label.textContent = dropdownOnly ? "Model" : "Model name";
+    label.htmlFor = dropdownOnly ? "m-model-pick" : "m-model";
+    const help = document.getElementById("model-help");
+    if (!uses) {
+      help.textContent = "";
+    } else if (preset && preset.local && preset.status !== "online") {
+      help.textContent =
+        "This engine is offline. The address is filled in. Type a model name, or start the engine and press Refresh.";
+    } else if (showDropdown) {
+      const embedCount = modelCatalog.filter((item) => item.embedding).length;
+      const chatCount = modelCatalog.length - embedCount;
+      const chatLabel = `${chatCount} chat model${chatCount === 1 ? "" : "s"} ready.`;
+      const embedLabel = `${embedCount} embedding model${embedCount === 1 ? "" : "s"} listed last (not for reading notes).`;
+      help.textContent = embedCount ? `${chatLabel} ${embedLabel}` : `${chatCount} model${chatCount === 1 ? "" : "s"} ready on this engine.`;
+    } else if (custom) {
+      help.textContent = "Paste the server address, then load its models or type a model name.";
+    } else {
+      help.textContent = "Type the model name if the list is empty.";
     }
   };
 
@@ -1787,20 +1905,32 @@ async function renderSettings() {
     if (e.target.value) document.getElementById("m-model").value = e.target.value;
   });
 
-  const syncModeUI = () => {
-    const isCustom = selectedMode !== "heuristic";
-    document.getElementById("endpoint-fields").hidden = !isCustom;
-    document.getElementById("test-model").hidden = !isCustom;
-    app.querySelectorAll("[data-provider-card]").forEach((card) => {
-      card.classList.toggle("on", card.dataset.providerCard === selectedMode);
-    });
-  };
+  document.getElementById("show-model-text").addEventListener("click", () => {
+    forceText = true;
+    syncModeUI();
+    document.getElementById("m-model").focus();
+  });
 
   app.querySelectorAll("input[name=m-mode]").forEach((radio) => {
     radio.addEventListener("change", () => {
       selectedMode = radio.value;
-      syncModeUI();
+      forceText = false;
       statusBox.hidden = true;
+      const preset = presets.find((p) => p.id === selectedMode);
+      if (preset && preset.base_url) document.getElementById("m-url").value = preset.base_url;
+      if (preset && preset.local && preset.status === "online") {
+        modelCatalog = catalogFromPreset(preset);
+        const input = document.getElementById("m-model");
+        const known = modelCatalog.some((item) => item.id === input.value.trim());
+        if (modelCatalog.length && !known) {
+          const chat = modelCatalog.find((item) => !item.embedding) || modelCatalog[0];
+          input.value = chat.id;
+        }
+      } else {
+        modelCatalog = [];
+      }
+      populateSelect();
+      syncModeUI();
     });
   });
 
@@ -1822,12 +1952,35 @@ async function renderSettings() {
     try {
       const res = await api("/api/settings/model/models", { method: "POST", body: probePayload() });
       if (res.base_url) document.getElementById("m-url").value = res.base_url;
+      const preset = currentPreset();
       if (res.ok && res.models.length) {
-        populateModels(res.models);
+        modelCatalog = asCatalog(res);
+        if (!document.getElementById("m-model").value.trim() && modelCatalog.length === 1) {
+          document.getElementById("m-model").value = modelCatalog[0].id;
+        }
+        forceText = false;
+        if (preset && preset.local) {
+          preset.status = "online";
+          preset.details = modelCatalog;
+          preset.models = modelCatalog.map((item) => item.id);
+          preset.error = "";
+          paintPill(preset);
+        }
+        populateSelect();
+        syncModeUI();
         showStatus("ok", `Found ${res.models.length} model(s) on ${res.base_url}. Pick one above or keep your selection.`);
       } else if (res.ok) {
+        modelCatalog = [];
+        populateSelect();
+        syncModeUI();
         showStatus("info", `Reached ${res.base_url}, but it returned an empty model list. Type the model name manually.`);
       } else {
+        if (preset && preset.local) {
+          preset.status = "offline";
+          preset.error = res.error || "";
+          paintPill(preset);
+          syncModeUI();
+        }
         showStatus("err", res.error || "Could not load models from this endpoint.");
       }
     } catch (ex) {
@@ -1844,10 +1997,14 @@ async function renderSettings() {
     try {
       const res = await api("/api/settings/model/test", { method: "POST", body: probePayload() });
       if (res.base_url) document.getElementById("m-url").value = res.base_url;
-      if (res.models && res.models.length) populateModels(res.models);
+      if (res.models && res.models.length) {
+        modelCatalog = asCatalog(res);
+        populateSelect();
+      }
       if (res.model && !document.getElementById("m-model").value.trim()) {
         document.getElementById("m-model").value = res.model;
       }
+      syncModeUI();
       showStatus(res.ok ? "ok" : "err", res.message || (res.ok ? "Connected." : "Connection failed."));
     } catch (ex) {
       showStatus("err", (ex && ex.message) || "Connection test failed. Please try again.");
@@ -1892,6 +2049,9 @@ async function renderSettings() {
       showStatus("err", ex.message);
     }
   });
+
+  populateSelect();
+  syncModeUI();
 
   const fhirStatus = document.getElementById("fhir-status");
   const showFhirStatus = (kind, msg, busy = false) => {

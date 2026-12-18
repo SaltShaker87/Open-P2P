@@ -414,6 +414,16 @@ def create_app(
         del u
         return _model_view(current_settings())
 
+    @app.get("/api/settings/model/presets")
+    def model_presets(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+        """Local engine cards for Settings. Probes run together and give up after about a second."""
+        from advisor_prep.extract.llm import PRESET_PROBE_TIMEOUT, probe_model_presets
+
+        del u
+        return {
+            "presets": probe_model_presets(current_settings(), transport=llm_transport, timeout=PRESET_PROBE_TIMEOUT)
+        }
+
     @app.put("/api/settings/model")
     def save_model_settings(body: ModelSettingsBody, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
         from advisor_prep.extract.llm import is_local_endpoint, normalize_base_url
@@ -471,8 +481,13 @@ def create_app(
         probe = _probe_settings(body)
         try:
             client = LLMClient(probe, transport=llm_transport)
-            models = client.list_models(timeout=min(body.timeout_seconds, 15.0))
-            return {"ok": True, "base_url": client.base_url, "models": models}
+            details = client.list_model_catalog(timeout=min(body.timeout_seconds, 15.0))
+            return {
+                "ok": True,
+                "base_url": client.base_url,
+                "models": [item["id"] for item in details],
+                "details": details,
+            }
         except LocalOnlyError as e:
             raise HTTPException(403, str(e)) from e
         except Exception as e:
@@ -480,6 +495,7 @@ def create_app(
                 "ok": False,
                 "base_url": probe.model_base_url,
                 "models": [],
+                "details": [],
                 "error": _friendly_http_error(e, probe.model_base_url),
             }
 

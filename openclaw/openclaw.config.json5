@@ -1,5 +1,8 @@
 // Open P2P OpenClaw config (no secrets). Applied by demo/run-demo.sh via: openclaw --profile p2p config patch
-// Model: scripted mock on 127.0.0.1:8411. The real llama-server (8410) is added later.
+// Default model: scripted mock on 127.0.0.1:8411. llama-server on 127.0.0.1:8410 is registered
+// but not selected, so mock-mode runs and tests stay the same. demo/run-demo.sh --real uses it.
+// The llama-server model id is the GGUF file name. If the server was started with a different
+// --alias, pass that id to the demo with --model.
 {
   gateway: { mode: "local", port: 18789, bind: "loopback" },
   agents: {
@@ -21,6 +24,24 @@
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsTools: true } },
           { id: "mock-injected", name: "Mock (gullible)", reasoning: false, input: ["text"], contextWindow: 32000, maxTokens: 2048,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsTools: true } },
+        ],
+      },
+      "llama-server": {
+        baseUrl: "http://127.0.0.1:8410/v1",
+        apiKey: "llamacpp-no-key",
+        api: "openai-completions",
+        timeoutSeconds: 300,
+        models: [
+          {
+            id: "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M",
+            name: "Nemotron 3.5 Lightning (llama-server)",
+            reasoning: false,
+            input: ["text"],
+            contextWindow: 32000,
+            maxTokens: 4096,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            compat: { supportsTools: true, toolSchemaProfile: "llamacpp" },
+          },
         ],
       },
     },

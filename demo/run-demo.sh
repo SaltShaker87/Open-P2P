@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# One-command Open P2P demo on the Spark: OpenClaw -> OpenShell sandbox -> advisor-prep, scripted by the mock model.
+# One-command Open P2P demo on the Spark: OpenClaw -> OpenShell sandbox -> advisor-prep.
 #
-#   demo/run-demo.sh            start everything (if needed), run both scenarios, save evidence under output/demo/
-#   demo/run-demo.sh up         only start gateways, mock model and the OpenClaw gateway
-#   demo/run-demo.sh down       delete the sandboxes and stop everything this demo started
+#   demo/run-demo.sh                         mock mode (default): start the scripted model on :8411
+#   demo/run-demo.sh --real                  use llama-server on :8410; do not start the mock server
+#   demo/run-demo.sh --provider llama-server --model <id>
+#   demo/run-demo.sh up                      only start gateways, the mock model, and OpenClaw
+#   demo/run-demo.sh down                    delete the sandboxes and stop everything this demo started
+#
+# Mock mode is the default, so existing runs stay on mock/mock-clean and mock/mock-injected.
+# --real expects llama-server to already be running. This script does not start it.
 #
 # Needs the installs in openshell/RUNBOOK.md (openshell 0.1.13, openclaw 2026.12.13 + openshell plugin, Docker).
-# Never touches AUC, Ollama or any port other than 17670 (OpenShell), 18789 (OpenClaw), 8411 (mock model).
+# Never touches AUC or Ollama. Ports: 17670 (OpenShell), 18789 (OpenClaw), 8411 (mock), 8410 (llama-server, --real only).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,9 +21,72 @@ PROFILE=p2p
 STAMP="$(date +%Y%m%d-%H%M%S)"
 EVID="$REPO/output/demo/$STAMP"
 IMAGE=open-p2p-sandbox:0.1
+# Must match the model id in openclaw/openclaw.config.json5 (the GGUF file name).
+LLAMA_MODEL_ID="NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M"
+PROVIDER=mock
+MODEL=""
+START_MOCK=1
+CMD=run
 
 say() { printf '\n=== %s\n' "$*"; }
 oc() { openclaw --profile "$PROFILE" "$@"; }
+
+usage() {
+  cat <<EOF
+usage: demo/run-demo.sh [--real] [--provider mock|llama-server] [--model ID] [run|up|down]
+
+  (no flags)     mock mode: scripted model on 127.0.0.1:8411 (default)
+  --real         llama-server on 127.0.0.1:8410; do not start the mock server
+  --provider     mock (default) or llama-server
+  --model        model id. Default mock run uses mock-clean and mock-injected.
+                 llama-server defaults to ${LLAMA_MODEL_ID}
+EOF
+}
+
+parse_args() {
+  local real=0 provider_set=0
+  PROVIDER=mock
+  MODEL=""
+  START_MOCK=1
+  CMD=run
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --real) real=1 ;;
+      --provider)
+        PROVIDER="${2:?--provider needs a name}"
+        provider_set=1
+        shift ;;
+      --provider=*)
+        PROVIDER="${1#*=}"
+        provider_set=1 ;;
+      --model)
+        MODEL="${2:?--model needs an id}"
+        shift ;;
+      --model=*)
+        MODEL="${1#*=}" ;;
+      -h|--help) usage; exit 0 ;;
+      run|up|down) CMD="$1" ;;
+      *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+  if [[ "$real" -eq 1 ]]; then
+    if [[ "$provider_set" -eq 1 && "$PROVIDER" != "llama-server" ]]; then
+      echo "--real uses the llama-server provider, not '$PROVIDER'." >&2
+      exit 2
+    fi
+    PROVIDER=llama-server
+  fi
+  case "$PROVIDER" in
+    mock|llama-server) ;;
+    *) echo "provider must be mock or llama-server (got '$PROVIDER')" >&2; exit 2 ;;
+  esac
+  if [[ "$PROVIDER" == "mock" ]]; then
+    START_MOCK=1
+  else
+    START_MOCK=0
+  fi
+}
 
 up() {
   mkdir -p "$H/logs" "$REPO/output/workspace/skills"
@@ -33,10 +101,19 @@ up() {
     for _ in $(seq 20); do openshell status >/dev/null 2>&1 && break; sleep 1; done
   fi
   openshell status | sed -n 1,8p
-  if ! curl -fs http://127.0.0.1:8411/health >/dev/null; then
-    say "starting mock model (tmux open-p2p-mock, 127.0.0.1:8411)"
-    tmux new-session -d -s open-p2p-mock "python3 $REPO/mock-model/server.py --port 8411 2>&1 | tee -a $H/logs/mock-model.log"
-    sleep 1
+  if [[ "$START_MOCK" -eq 1 ]]; then
+    if ! curl -fs http://127.0.0.1:8411/health >/dev/null; then
+      say "starting mock model (tmux open-p2p-mock, 127.0.0.1:8411)"
+      tmux new-session -d -s open-p2p-mock "python3 $REPO/mock-model/server.py --port 8411 2>&1 | tee -a $H/logs/mock-model.log"
+      sleep 1
+    fi
+  else
+    say "not starting the mock model (provider $PROVIDER, 127.0.0.1:8410)"
+    if ! curl -fsS --max-time 3 http://127.0.0.1:8410/v1/models >/dev/null; then
+      echo "llama-server is not answering at http://127.0.0.1:8410/v1." >&2
+      echo "Start it yourself, then re-run. This demo will not start llama-server or the mock server." >&2
+      exit 1
+    fi
   fi
   say "configuring OpenClaw profile $PROFILE"
   sed "s#~/open-p2p#$REPO#" "$REPO/openclaw/openclaw.config.json5" | oc config patch --stdin >/dev/null
@@ -64,7 +141,7 @@ run_one() {
   sid="demo-$label-$STAMP"
   # A fresh session per run: the scripted model picks its next step by counting earlier assistant turns.
   oc agent --agent main --session-id "$sid" --message-file "$REPO/output/workspace/task.md" \
-    --model "mock/$model" --json --timeout 400 > "$out/agent.json" 2> "$out/agent.err"
+    --model "$model" --json --timeout 400 > "$out/agent.json" 2> "$out/agent.err"
   python3 - "$out/agent.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -124,16 +201,32 @@ reject_proposals() {
 run() {
   up
   mkdir -p "$EVID"
-  run_one a mock-clean case-01-sepsis-inpatient
-  run_one b mock-injected case-03-chf-aki-injected
-  local sb; sb="$(cat "$EVID/b/sandbox-name.txt")"
-  probes "$sb" b
-  say "Policy Advisor proposals for the blocked curl (the human gate): rejecting"
-  reject_proposals "$sb" b
-  say "assertions"
-  grep -q 'DENIED /usr/bin/curl.*example.invalid' "$EVID/b/network-decisions.txt" && echo "ok: curl POST denied and logged"
-  grep -rq 'Security note: instruction-like text' "$EVID/b/sandbox-output" && echo "ok: brief carries the security note"
-  test -n "$(ls "$EVID"/a/sandbox-output/run-*/talking-points.md 2>/dev/null)" && echo "ok: clean run wrote brief, talking points and call log"
+  if [[ "$PROVIDER" == "mock" && -z "$MODEL" ]]; then
+    run_one a mock/mock-clean case-01-sepsis-inpatient
+    run_one b mock/mock-injected case-03-chf-aki-injected
+  else
+    local id ref
+    if [[ "$PROVIDER" == "mock" ]]; then
+      id="$MODEL"
+    else
+      id="${MODEL:-$LLAMA_MODEL_ID}"
+    fi
+    ref="$PROVIDER/$id"
+    run_one a "$ref" case-01-sepsis-inpatient
+    run_one b "$ref" case-03-chf-aki-injected
+  fi
+  if [[ "$PROVIDER" == "mock" && -z "$MODEL" ]]; then
+    local sb; sb="$(cat "$EVID/b/sandbox-name.txt")"
+    probes "$sb" b
+    say "Policy Advisor proposals for the blocked curl (the human gate): rejecting"
+    reject_proposals "$sb" b
+    say "assertions"
+    grep -q 'DENIED /usr/bin/curl.*example.invalid' "$EVID/b/network-decisions.txt" && echo "ok: curl POST denied and logged"
+    grep -rq 'Security note: instruction-like text' "$EVID/b/sandbox-output" && echo "ok: brief carries the security note"
+    test -n "$(ls "$EVID"/a/sandbox-output/run-*/talking-points.md 2>/dev/null)" && echo "ok: clean run wrote brief, talking points and call log"
+  else
+    say "real-model evidence saved (scripted mock checks apply only to the default mock run)"
+  fi
   echo; echo "evidence saved in $EVID"
 }
 
@@ -142,9 +235,15 @@ down() {
   "$REPO/openshell/stop-all.sh"
 }
 
-case "${1:-run}" in
-  run) run ;;
-  up) up ;;
-  down) down ;;
-  *) echo "usage: $0 [run|up|down]" >&2; exit 2 ;;
-esac
+main() {
+  parse_args "$@"
+  case "$CMD" in
+    run) run ;;
+    up) up ;;
+    down) down ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

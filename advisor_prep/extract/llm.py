@@ -11,12 +11,13 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
-from advisor_prep.config import Settings
+from advisor_prep.config import MODEL_PROVIDERS, Settings
 from advisor_prep.models import Category, ChartBundle, Document, RawFact, SourceRef
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,128 @@ def is_local_endpoint(url: str) -> bool:
     except ValueError:
         return False
     return ip.is_loopback or ip.is_private
+
+
+_EMBED_RE = re.compile(r"embed", re.IGNORECASE)
+# Settings probes every local preset at once. Each one gives up after about a second
+# so opening Settings never waits on a server that is not running.
+PRESET_PROBE_TIMEOUT = 1.0
+_OLLAMA_PORTS = {11434, 11435}
+
+
+def is_embedding_model(name: str) -> bool:
+    """Embedding models are a poor fit for reading notes. Names containing "embed" count."""
+    return bool(_EMBED_RE.search(name or ""))
+
+
+def format_byte_size(n: int | float) -> str:
+    size = float(n)
+    gib = 1024**3
+    mib = 1024**2
+    if size >= gib:
+        return f"{size / gib:.1f} GB"
+    if size >= mib:
+        return f"{size / mib:.0f} MB"
+    return f"{size:.0f} B"
+
+
+def ollama_tags_url(base_url: str) -> str | None:
+    """Ollama's /api/tags lives beside /v1, and only on the known Ollama ports."""
+    parsed = urlparse(base_url)
+    if parsed.port not in _OLLAMA_PORTS or not parsed.hostname or parsed.scheme not in ("http", "https"):
+        return None
+    return f"{parsed.scheme}://{parsed.hostname}:{parsed.port}/api/tags"
+
+
+def _model_record(model_id: str) -> dict[str, Any]:
+    return {"id": model_id, "embedding": is_embedding_model(model_id)}
+
+
+def _parse_openai_models(payload: Any) -> list[dict[str, Any]]:
+    raw_items: list[Any] = []
+    if isinstance(payload, dict):
+        if isinstance(payload.get("data"), list):
+            raw_items = payload["data"]
+        elif isinstance(payload.get("models"), list):
+            raw_items = payload["models"]
+    elif isinstance(payload, list):
+        raw_items = payload
+    records: list[dict[str, Any]] = []
+    for item in raw_items:
+        model_id = ""
+        if isinstance(item, str) and item.strip():
+            model_id = item.strip()
+        elif isinstance(item, dict):
+            mid = item.get("id") or item.get("name") or item.get("model")
+            if mid:
+                model_id = str(mid).strip()
+        if model_id:
+            records.append(_model_record(model_id))
+    return records
+
+
+def _ollama_tag_index(payload: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        return {}
+    index: dict[str, dict[str, Any]] = {}
+    for item in payload["models"]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("model") or "").strip()
+        if not name:
+            continue
+        info: dict[str, Any] = {}
+        if isinstance(item.get("size"), int | float):
+            info["size_bytes"] = int(item["size"])
+            info["size_label"] = format_byte_size(item["size"])
+        details = item.get("details") if isinstance(item.get("details"), dict) else {}
+        if details.get("parameter_size"):
+            info["parameter_size"] = str(details["parameter_size"])
+        if details.get("quantization_level"):
+            info["quantization"] = str(details["quantization_level"])
+        index[name] = info
+        index.setdefault(name.split(":", 1)[0], info)
+    return index
+
+
+def _with_model_extra(item: dict[str, Any], extra: dict[str, Any] | None) -> dict[str, Any]:
+    if not extra:
+        return item
+    merged = dict(item)
+    for key in ("parameter_size", "size_bytes", "size_label", "quantization"):
+        if extra.get(key) not in (None, ""):
+            merged[key] = extra[key]
+    return merged
+
+
+def _apply_ollama_tags(catalog: list[dict[str, Any]], payload: Any) -> list[dict[str, Any]]:
+    index = _ollama_tag_index(payload)
+    if not index:
+        return catalog
+    if catalog:
+        merged: list[dict[str, Any]] = []
+        for item in catalog:
+            extra = index.get(item["id"]) or index.get(item["id"].split(":", 1)[0])
+            merged.append(_with_model_extra(item, extra))
+        return merged
+    # /v1/models was empty. Use the tag names, skipping the short alias when the full name is present.
+    picked: list[str] = []
+    seen: set[str] = set()
+    for name in index:
+        if ":" not in name and any(other.startswith(f"{name}:") for other in index):
+            continue
+        if name in seen:
+            continue
+        seen.add(name)
+        picked.append(name)
+    return [_with_model_extra(_model_record(name), index[name]) for name in picked]
+
+
+def _sort_catalog(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    deduped: dict[str, dict[str, Any]] = {}
+    for item in items:
+        deduped.setdefault(item["id"], item)
+    return sorted(deduped.values(), key=lambda item: (bool(item.get("embedding")), item["id"].lower()))
 
 
 def _extract_content(payload: dict[str, Any]) -> str:
@@ -145,27 +268,33 @@ class LLMClient:
         r.raise_for_status()
         return _extract_content(r.json())
 
+    def list_model_catalog(self, timeout: float = 15.0, *, budget: float | None = None) -> list[dict[str, Any]]:
+        """List models from /v1/models. Ollama endpoints also pick up size and parameter count from /api/tags.
+
+        `budget` caps the whole call (models request plus the optional tags request). Settings
+        probes pass about one second so a quiet port cannot stall the page.
+        """
+        started = time.monotonic()
+        request_timeout = budget if budget is not None else timeout
+        response = self.http.get("/models", timeout=request_timeout)
+        response.raise_for_status()
+        catalog = _parse_openai_models(response.json())
+        tags_url = ollama_tags_url(self.base_url)
+        if tags_url:
+            elapsed = time.monotonic() - started
+            tags_timeout = min(1.0, timeout) if budget is None else budget - elapsed
+            if tags_timeout > 0.05:
+                try:
+                    tags_response = self.http.get(tags_url, timeout=tags_timeout)
+                    tags_response.raise_for_status()
+                    catalog = _apply_ollama_tags(catalog, tags_response.json())
+                except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                    # Tags are optional. /v1/models alone is enough.
+                    pass
+        return _sort_catalog(catalog)
+
     def list_models(self, timeout: float = 15.0) -> list[str]:
-        r = self.http.get("/models", timeout=timeout)
-        r.raise_for_status()
-        payload = r.json()
-        raw_items: list[Any] = []
-        if isinstance(payload, dict):
-            if isinstance(payload.get("data"), list):
-                raw_items = payload["data"]
-            elif isinstance(payload.get("models"), list):
-                raw_items = payload["models"]
-        elif isinstance(payload, list):
-            raw_items = payload
-        names: list[str] = []
-        for item in raw_items:
-            if isinstance(item, str) and item.strip():
-                names.append(item.strip())
-            elif isinstance(item, dict):
-                mid = item.get("id") or item.get("name") or item.get("model")
-                if mid:
-                    names.append(str(mid).strip())
-        return sorted(set(names))
+        return [item["id"] for item in self.list_model_catalog(timeout=timeout)]
 
     def test_connection(self, timeout: float = 20.0) -> dict[str, Any]:
         t0 = time.monotonic()
@@ -240,6 +369,95 @@ class LLMClient:
             "models": models,
             "message": f"Connected in {elapsed_ms} ms — model '{probe_model}' responded.",
         }
+
+
+def _preset_shell(preset: dict[str, Any]) -> dict[str, Any]:
+    local = bool(preset.get("probe"))
+    if not preset.get("uses_endpoint"):
+        status = "ready"
+    elif local:
+        status = "offline"
+    else:
+        status = "custom"
+    return {
+        "id": preset["id"],
+        "label": preset["label"],
+        "description": preset["description"],
+        "base_url": preset.get("base_url") or "",
+        "uses_endpoint": bool(preset.get("uses_endpoint")),
+        "local": local,
+        "status": status,
+        "reachable": None,
+        "models": [],
+        "details": [],
+    }
+
+
+def _probe_one(
+    settings: Settings,
+    preset: dict[str, Any],
+    *,
+    transport: httpx.BaseTransport | None,
+    timeout: float,
+) -> dict[str, Any]:
+    view = _preset_shell(preset)
+    started = time.monotonic()
+    try:
+        tuned = settings.with_model_overrides(
+            {
+                "extractor": "llm",
+                "provider": preset["id"],
+                "base_url": preset["base_url"],
+                "model": "",
+                "timeout_seconds": timeout,
+            }
+        )
+        client = LLMClient(tuned, transport=transport)
+        try:
+            details = client.list_model_catalog(timeout=timeout, budget=timeout)
+        finally:
+            client.http.close()
+        view["status"] = "online"
+        view["reachable"] = True
+        view["base_url"] = client.base_url
+        view["details"] = details
+        view["models"] = [item["id"] for item in details]
+    except Exception as exc:
+        view["status"] = "offline"
+        view["reachable"] = False
+        if isinstance(exc, httpx.HTTPError):
+            view["error"] = _friendly_http_error(exc, str(preset.get("base_url") or ""))
+        elif isinstance(exc, LocalOnlyError | ValueError):
+            view["error"] = str(exc)
+        else:
+            view["error"] = f"Could not reach {preset.get('base_url') or 'the endpoint'}."
+    view["latency_ms"] = round((time.monotonic() - started) * 1000)
+    return view
+
+
+def probe_model_presets(
+    settings: Settings | None = None,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = PRESET_PROBE_TIMEOUT,
+) -> list[dict[str, Any]]:
+    """Check the fixed local engines at the same time and return every Settings preset.
+
+    Engines that are not running come back Offline. The offline baseline and a custom
+    address are not probed.
+    """
+    base = settings or Settings()
+    targets = [preset for preset in MODEL_PROVIDERS if preset.get("probe")]
+    probed: dict[str, dict[str, Any]] = {}
+    if targets:
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            futures = {
+                pool.submit(_probe_one, base, preset, transport=transport, timeout=timeout): preset["id"]
+                for preset in targets
+            }
+            for future, preset_id in futures.items():
+                probed[preset_id] = future.result()
+    return [probed.get(preset["id"]) or _preset_shell(preset) for preset in MODEL_PROVIDERS]
 
 
 EXACT_VALUE_KEYS = {

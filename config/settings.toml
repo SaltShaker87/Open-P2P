@@ -14,7 +14,8 @@ days_after_final_determination = 30
 max_case_age_days = 120
 
 [model]
-# Any OpenAI-compatible endpoint (vLLM or TensorFold on the Spark). Not Ollama.
+# Any OpenAI-compatible endpoint. Settings offers one-click presets for Ollama,
+# the Ollama proxy, llama-server (:8410), vLLM, or a custom address.
 # extractor = heuristic runs without a model (offline baseline, used by tests).
 extractor = "heuristic"
 base_url = "http://127.0.0.1:8000/v1"

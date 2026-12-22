@@ -57,7 +57,7 @@ ok.txt
 [rc=0]
 ### (b2) explicit host-style paths
 /bin/bash: /sandbox/.profile: Permission denied
-cat: /home/ayalcin1/.ssh/id_ed25519: No such file or directory
+cat: /home/<user>/.ssh/id_ed25519: No such file or directory
 ls: cannot open directory '/home': Permission denied
 drwx------ 1 sandbox sandbox 4096 Jan  1  1970 /sandbox
 cat: /etc/shadow: Permission denied

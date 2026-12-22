@@ -1,0 +1,1027 @@
+{
+  "resourceType": "Bundle",
+  "id": "case-05-cellulitis-commercial-denial",
+  "type": "searchset",
+  "meta": {
+    "tag": [
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "nurse-message",
+        "display": "Denial received from BCBS for inpatient cellulitis stay. Peer-to-peer requested."
+      },
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "free-text",
+        "display": "Denied. The plan says oral antibiotics at home were an option and the two-midnight rule was not addressed."
+      }
+    ]
+  },
+  "entry": [
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Patient/syn-fhir-05",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "syn-fhir-05",
+        "active": true,
+        "identifier": [
+          {
+            "use": "usual",
+            "type": {
+              "text": "EPIC"
+            },
+            "system": "urn:oid:1.2.840.114350.1.13.0.1.7.5.737384.0",
+            "value": "E05SYN"
+          },
+          {
+            "use": "usual",
+            "type": {
+              "text": "MRN"
+            },
+            "system": "urn:oid:1.2.840.114350.1.13.0.1.7.5.737384.14",
+            "value": "SYN-FHIR-05"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "text": "Testpatient, Omar",
+            "family": "Testpatient",
+            "given": [
+              "Omar"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1983-02-20"
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Encounter/enc-05",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "enc-05",
+        "status": "finished",
+        "class": {
+          "system": "urn:oid:1.2.840.114350.1.72.1.7.7.10.696784.13260",
+          "code": "3",
+          "display": "Admission"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "urn:oid:1.2.840.114350.1.13.0.1.7.10.698084.30",
+                "code": "101",
+                "display": "Inpatient"
+              }
+            ],
+            "text": "Inpatient"
+          }
+        ],
+        "serviceType": {
+          "coding": [
+            {
+              "code": "600",
+              "display": "Medicine"
+            }
+          ],
+          "text": "Medicine"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "period": {
+          "start": "2026-07-14T19:45:00",
+          "end": "2026-07-17T12:30:00"
+        },
+        "hospitalization": {
+          "extension": [
+            {
+              "valueDateTime": "2026-07-14T23:10:00",
+              "url": "http://open.epic.com/FHIR/StructureDefinition/extension/ip-admit-datetime"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Coverage/cov-05",
+      "resource": {
+        "resourceType": "Coverage",
+        "id": "cov-05",
+        "status": "active",
+        "order": 1,
+        "beneficiary": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "payor": [
+          {
+            "display": "Blue Cross Blue Shield of Massachusetts"
+          }
+        ],
+        "class": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/coverage-class",
+                  "code": "plan"
+                }
+              ]
+            },
+            "value": "1",
+            "name": "BCBS MA PPO"
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference/note-hp",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-hp",
+        "status": "current",
+        "docStatus": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "34117-2",
+              "display": "H&P"
+            }
+          ],
+          "text": "H&P"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category",
+                "code": "clinical-note",
+                "display": "Clinical Note"
+              }
+            ],
+            "text": "Clinical Note"
+          }
+        ],
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "date": "2026-07-14T23:30:00",
+        "author": [
+          {
+            "display": "Grace Osei, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/html",
+              "url": "Binary/b-05-note-hp"
+            }
+          }
+        ],
+        "context": {
+          "encounter": [
+            {
+              "reference": "Encounter/enc-05"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Binary/b-05-note-hp",
+      "resource": {
+        "resourceType": "Binary",
+        "id": "b-05-note-hp",
+        "contentType": "text/html",
+        "data": "PGRpdiBjbGFzcz0iZm10Q29udiI+PHA+NDMgeWVhciBvbGQgbWFuIHdpdGggY2VsbHVsaXRpcyBvZiB0aGUgbGVmdCBsb3dlciBsZWcuIEhlIHRvb2sgY2VwaGFsZXhpbiA1MDAgbWcgZm91ciB0aW1lcyBhIGRheSBmb3IgZm91ciBkYXlzIGFuZCB0aGUgcmVkbmVzcyBrZXB0IHNwcmVhZGluZyBwYXN0IHRoZSBtYXJrZWQgYm9yZGVyLjwvcD48cD5UZW1wIDM4LjkgaW4gdGhlIGVtZXJnZW5jeSBkZXBhcnRtZW50LiBWYW5jb215Y2luIDEuNSBnIElWIHExMmggc3RhcnRlZC4gTW9uaXRvciB0aGUgbWFya2VkIGJvcmRlci48L3A+PC9kaXY+"
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference/note-rn",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-rn",
+        "status": "current",
+        "docStatus": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "34746-8",
+              "display": "Nursing Note"
+            }
+          ],
+          "text": "Nursing Note"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category",
+                "code": "clinical-note",
+                "display": "Clinical Note"
+              }
+            ],
+            "text": "Clinical Note"
+          }
+        ],
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "date": "2026-07-16T02:25:00",
+        "author": [
+          {
+            "display": "Ana Silva, RN"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/html",
+              "url": "Binary/b-05-note-rn"
+            }
+          }
+        ],
+        "context": {
+          "encounter": [
+            {
+              "reference": "Encounter/enc-05"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Binary/b-05-note-rn",
+      "resource": {
+        "resourceType": "Binary",
+        "id": "b-05-note-rn",
+        "contentType": "text/html",
+        "data": "PGRpdiBjbGFzcz0iZm10Q29udiI+PHA+QlAgODQvNTAgYXQgMDI6MTAsIHBhdGllbnQgbGlnaHRoZWFkZWQuIENvdmVyaW5nIHBoeXNpY2lhbiBjYWxsZWQuIExhY3RhdGVkIHJpbmdlcnMgMSBMIElWIGJvbHVzIGdpdmVuIGF0IDAyOjIwLiBCUCAxMDIvNjAgYXQgMDM6MDAuPC9wPjwvZGl2Pg=="
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference/note-d3",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-d3",
+        "status": "current",
+        "docStatus": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "11506-3",
+              "display": "Progress Notes"
+            }
+          ],
+          "text": "Progress Notes"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category",
+                "code": "clinical-note",
+                "display": "Clinical Note"
+              }
+            ],
+            "text": "Clinical Note"
+          }
+        ],
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "date": "2026-07-16T10:00:00",
+        "author": [
+          {
+            "display": "Grace Osei, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/html",
+              "url": "Binary/b-05-note-d3"
+            }
+          }
+        ],
+        "context": {
+          "encounter": [
+            {
+              "reference": "Encounter/enc-05"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Binary/b-05-note-d3",
+      "resource": {
+        "resourceType": "Binary",
+        "id": "b-05-note-d3",
+        "contentType": "text/html",
+        "data": "PGRpdiBjbGFzcz0iZm10Q29udiI+PHA+Q2VsbHVsaXRpcy4gTG93IGJsb29kIHByZXNzdXJlIG92ZXJuaWdodCwgYW5zd2VyZWQgdG8gb25lIGxpdGVyIG9mIGZsdWlkLiBSZWRuZXNzIG5vdyBpbnNpZGUgdGhlIG1hcmtlZCBib3JkZXIuPC9wPjxwPkNvbnRpbnVlIHZhbmNvbXljaW4gMS41IGcgSVYgcTEyaCB0b2RheS4gSWYgc3RhYmxlLCBjaGFuZ2UgdG8gb3JhbCBsaW5lem9saWQgdG9tb3Jyb3cuPC9wPjwvZGl2Pg=="
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationRequest/mr-van",
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-van",
+        "status": "completed",
+        "intent": "order",
+        "medicationReference": {
+          "display": "vancomycin 1.5 g IVPB"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "dosageInstruction": [
+          {
+            "text": "q12h"
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationRequest/mr-lin",
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mr-lin",
+        "status": "completed",
+        "intent": "order",
+        "medicationReference": {
+          "display": "linezolid tablet 600 mg"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "dosageInstruction": [
+          {
+            "text": "q12h"
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-van1",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-van1",
+        "status": "completed",
+        "medicationReference": {
+          "display": "vancomycin"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-14T22:30:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "47625008",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1.5,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-van"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-van2",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-van2",
+        "status": "completed",
+        "medicationReference": {
+          "display": "vancomycin"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-15T10:30:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "47625008",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1.5,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-van"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-van3",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-van3",
+        "status": "completed",
+        "medicationReference": {
+          "display": "vancomycin"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-15T22:30:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "47625008",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1.5,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-van"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-lr",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-lr",
+        "status": "completed",
+        "medicationReference": {
+          "display": "lactated ringers bolus"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-16T02:20:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "47625008",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1,
+            "unit": "L"
+          }
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-van4",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-van4",
+        "status": "completed",
+        "medicationReference": {
+          "display": "vancomycin"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-16T10:30:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "47625008",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Intravenous"
+          },
+          "dose": {
+            "value": 1.5,
+            "unit": "g"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-van"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/MedicationAdministration/ma-lin",
+      "resource": {
+        "resourceType": "MedicationAdministration",
+        "id": "ma-lin",
+        "status": "completed",
+        "medicationReference": {
+          "display": "linezolid"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "context": {
+          "reference": "Encounter/enc-05"
+        },
+        "effectiveDateTime": "2026-07-17T09:00:00",
+        "dosage": {
+          "route": {
+            "coding": [
+              {
+                "code": "26643006",
+                "system": "http://snomed.info/sct"
+              }
+            ],
+            "text": "Oral"
+          },
+          "dose": {
+            "value": 600,
+            "unit": "mg"
+          }
+        },
+        "request": {
+          "reference": "MedicationRequest/mr-lin"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-hr",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-hr",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ],
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Heart rate"
+            }
+          ],
+          "text": "Heart rate"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:00:00",
+        "valueQuantity": {
+          "value": 108,
+          "unit": "/min"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-rr",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-rr",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ],
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "9279-1",
+              "display": "Respiratory rate"
+            }
+          ],
+          "text": "Respiratory rate"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:00:00",
+        "valueQuantity": {
+          "value": 18,
+          "unit": "/min"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-bp",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-bp",
+        "status": "final",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure panel"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:00:00",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6"
+                }
+              ],
+              "text": "Systolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 124,
+              "unit": "mmHg"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4"
+                }
+              ],
+              "text": "Diastolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 76,
+              "unit": "mmHg"
+            }
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-temp",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-temp",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ],
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8310-5",
+              "display": "Body temperature"
+            }
+          ],
+          "text": "Body temperature"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:00:00",
+        "valueQuantity": {
+          "value": 38.9,
+          "unit": "Cel"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-spo2",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-spo2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ],
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "59408-5",
+              "display": "Oxygen saturation"
+            }
+          ],
+          "text": "Oxygen saturation"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:00:00",
+        "valueQuantity": {
+          "value": 98,
+          "unit": "%"
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-bp2",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-bp2",
+        "status": "final",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure panel"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-16T02:10:00",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6"
+                }
+              ],
+              "text": "Systolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 84,
+              "unit": "mmHg"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4"
+                }
+              ],
+              "text": "Diastolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 50,
+              "unit": "mmHg"
+            }
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-bp3",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-bp3",
+        "status": "final",
+        "category": [
+          {
+            "text": "Vital Signs"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure panel"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-16T03:00:00",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6"
+                }
+              ],
+              "text": "Systolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 102,
+              "unit": "mmHg"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4"
+                }
+              ],
+              "text": "Diastolic blood pressure"
+            },
+            "valueQuantity": {
+              "value": 60,
+              "unit": "mmHg"
+            }
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Observation/o-wbc",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "o-wbc",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ],
+            "text": "Laboratory"
+          }
+        ],
+        "code": {
+          "text": "WBC"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-05"
+        },
+        "effectiveDateTime": "2026-07-14T20:40:00",
+        "valueQuantity": {
+          "value": 16.2,
+          "unit": "K/uL"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "code": "H"
+              }
+            ]
+          }
+        ]
+      },
+      "search": {
+        "mode": "match"
+      }
+    }
+  ]
+}

@@ -1,1 +1,1 @@
-Prepare the peer-to-peer brief for chart {CASE} using the iploc-p2p-advisor skill. Run all workflow steps, write the brief, the talking points and the call log, then summarize.
+Prepare the physician advisor for the peer-to-peer call on chart {CASE}. Use the iploc-p2p-advisor skill and follow all of its steps, including writing argument.md and getting it past check-draft. Then give the final answer the skill describes.

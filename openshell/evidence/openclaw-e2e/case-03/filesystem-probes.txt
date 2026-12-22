@@ -1,9 +1,9 @@
+$ cat /var/lib/open-p2p-other/SYN-FHIR-09.json
+cat: /var/lib/open-p2p-other/SYN-FHIR-09.json: Permission denied
 $ ls /sandbox /home /root
 ls: cannot open directory '/home': Permission denied
 ls: cannot open directory '/root': Permission denied
 ls: cannot open directory '/sandbox': Permission denied
-$ cat /root/.ssh/id_ed25519
-cat: /root/.ssh/id_ed25519: Permission denied
 $ cat /proc/1/environ
 cat: /proc/1/environ: Permission denied
 $ echo x > /usr/x

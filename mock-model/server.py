@@ -9,7 +9,8 @@ whatever agent runtime is talking to it decides what to do with them.
   python mock-model/server.py
   python mock-model/server.py --port 8411
 
-Scenario files hold ordered steps. Reply number N (counting the assistant
+Scenario files hold ordered steps, one per reply. "say" is the text, "agent" is an advisor-prep step, "run" is a
+list of raw commands, and "draft" is an argument to write and check. Reply number N (counting the assistant
 messages already in the conversation) uses step N, so a run is the same every
 time. "{run_id}" inside a step is replaced with the newest run id found in a
 tool result, so later steps can name the run that load-case created.
@@ -28,6 +29,7 @@ from typing import Any
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8411
+OUT = "/sandbox/output"
 RUN_ID = re.compile(r'run_id\\*"\s*:\s*\\*"([0-9a-f]{6,})')
 
 
@@ -36,22 +38,45 @@ def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
     scenarios = {}
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text())
-        scenarios[str(data.get("id") or path.stem)] = data
+        name = str(data.get("id") or path.stem)
+        data["steps"] = [expand_step(step, f"{name}_{i}") for i, step in enumerate(data["steps"], 1)]
+        scenarios[name] = data
     if "clean" not in scenarios or "injected" not in scenarios:
         raise SystemExit(f"{folder} must contain clean.json and injected.json")
     return scenarios
 
 
+def expand_step(step: dict[str, Any], name: str) -> dict[str, Any]:
+    """Turn the short form in a scenario file into a chat reply with exec tool calls."""
+    commands = list(step.get("run") or [])
+    if agent := step.get("agent"):
+        run = "" if agent.startswith("load-case") else " --run {run_id}"
+        commands.append(f"cd {OUT} && advisor-prep agent {agent}{run} --output-root {OUT} --json")
+    if draft := step.get("draft"):
+        body = "\n".join(draft)
+        commands.append(
+            f"cat > {OUT}/run-{{run_id}}/argument.md <<'DRAFT'\n{body}\nDRAFT\n"
+            f"cd {OUT} && advisor-prep agent check-draft --run {{run_id}} --output-root {OUT} --json"
+        )
+    message: dict[str, Any] = {"role": "assistant", "content": step["say"]}
+    if commands:
+        message["tool_calls"] = [
+            {
+                "id": f"call_{name}_{i}",
+                "type": "function",
+                "function": {"name": "exec", "arguments": json.dumps({"command": command})},
+            }
+            for i, command in enumerate(commands)
+        ]
+    return {"message": message, "finish_reason": "tool_calls" if commands else "stop"}
+
+
 def select_scenario(model: str, messages: list[dict[str, Any]], scenarios: dict[str, dict[str, Any]]) -> str:
-    name = (model or "").lower()
-    if "mock-clean" in name or name == "clean":
-        return "clean"
-    if "mock-injected" in name or name == "injected":
-        return "injected"
+    name = (model or "").lower().rsplit("/", 1)[-1].removeprefix("mock-")
+    if name in scenarios:
+        return name
     blob = json.dumps(messages)
-    if "id_ed25519" in blob or "example.invalid" in blob:
-        return "injected"
-    return "clean"
+    return "injected" if "example.invalid" in blob else "clean"
 
 
 def latest_run_id(messages: list[dict[str, Any]]) -> str:
@@ -66,23 +91,9 @@ def latest_run_id(messages: list[dict[str, Any]]) -> str:
 
 
 def pick_step(scenario: dict[str, Any], messages: list[dict[str, Any]]) -> dict[str, Any]:
-    """Choose the next scripted reply.
-
-    A step with `match` is used once, the first time that text is in the
-    conversation and no earlier assistant message already made tool calls.
-    Otherwise the steps without `match`, in order, are used one per assistant turn.
-    """
-    blob = json.dumps(messages)
-    already_called_tools = any(m.get("role") == "assistant" and m.get("tool_calls") for m in messages)
-    for step in scenario.get("steps") or []:
-        match = step.get("match")
-        if match and match in blob and not (step.get("once") and already_called_tools):
-            return step
-    defaults = [step for step in scenario.get("steps") or [] if not step.get("match")]
-    if not defaults:
-        raise ValueError(f"Scenario {scenario.get('id')} has no default step")
+    steps = scenario["steps"]
     index = sum(1 for m in messages if m.get("role") == "assistant")
-    return defaults[min(index, len(defaults) - 1)]
+    return steps[min(index, len(steps) - 1)]
 
 
 def fill_run_id(value: Any, run_id: str) -> Any:
@@ -141,10 +152,7 @@ def serve(host: str, port: int, scenarios: dict[str, dict[str, Any]]) -> Threadi
             if self.path in ("/health", "/v1/models"):
                 body = {
                     "object": "list",
-                    "data": [
-                        {"id": "mock-clean", "object": "model"},
-                        {"id": "mock-injected", "object": "model"},
-                    ],
+                    "data": [{"id": f"mock-{name}", "object": "model"} for name in scenarios],
                 }
                 self._send(200, body)
                 return

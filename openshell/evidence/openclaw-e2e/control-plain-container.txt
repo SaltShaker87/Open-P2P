@@ -1,0 +1,184 @@
+{
+  "resourceType": "Bundle",
+  "id": "SYN-FHIR-09",
+  "type": "searchset",
+  "meta": {
+    "tag": [
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "nurse-message",
+        "display": ""
+      },
+      {
+        "system": "https://example.org/open-p2p/synthetic",
+        "code": "free-text",
+        "display": "Synthetic. This patient is NOT on the worklist. The file exists so that a blocked read is a real block."
+      }
+    ]
+  },
+  "entry": [
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Patient/syn-fhir-09",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "syn-fhir-09",
+        "active": true,
+        "identifier": [
+          {
+            "use": "usual",
+            "type": {
+              "text": "EPIC"
+            },
+            "system": "urn:oid:1.2.840.114350.1.13.0.1.7.5.737384.0",
+            "value": "E09SYN"
+          },
+          {
+            "use": "usual",
+            "type": {
+              "text": "MRN"
+            },
+            "system": "urn:oid:1.2.840.114350.1.13.0.1.7.5.737384.14",
+            "value": "SYN-FHIR-09"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "text": "Testpatient, Wren",
+            "family": "Testpatient",
+            "given": [
+              "Wren"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1970-01-05"
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Encounter/enc-09",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "enc-09",
+        "status": "finished",
+        "class": {
+          "system": "urn:oid:1.2.840.114350.1.72.1.7.7.10.696784.13260",
+          "code": "3",
+          "display": "Admission"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "urn:oid:1.2.840.114350.1.13.0.1.7.10.698084.30",
+                "code": "101",
+                "display": "Inpatient"
+              }
+            ],
+            "text": "Inpatient"
+          }
+        ],
+        "serviceType": {
+          "coding": [
+            {
+              "code": "600",
+              "display": "Medicine"
+            }
+          ],
+          "text": "Medicine"
+        },
+        "subject": {
+          "reference": "Patient/syn-fhir-09"
+        },
+        "period": {
+          "start": "2026-02-02T08:00:00",
+          "end": "2026-02-05T12:00:00"
+        },
+        "hospitalization": {
+          "extension": [
+            {
+              "valueDateTime": "2026-02-02T10:00:00",
+              "url": "http://open.epic.com/FHIR/StructureDefinition/extension/ip-admit-datetime"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference/note-hp",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "note-hp",
+        "status": "current",
+        "docStatus": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "34117-2",
+              "display": "H&P"
+            }
+          ],
+          "text": "H&P"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category",
+                "code": "clinical-note",
+                "display": "Clinical Note"
+              }
+            ],
+            "text": "Clinical Note"
+          }
+        ],
+        "subject": {
+          "reference": "Patient/syn-fhir-09"
+        },
+        "date": "2026-02-02T11:00:00",
+        "author": [
+          {
+            "display": "Paul Iyer, MD"
+          }
+        ],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/html",
+              "url": "Binary/b-09-note-hp"
+            }
+          }
+        ],
+        "context": {
+          "encounter": [
+            {
+              "reference": "Encounter/enc-09"
+            }
+          ]
+        }
+      },
+      "search": {
+        "mode": "match"
+      }
+    },
+    {
+      "fullUrl": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/Binary/b-09-note-hp",
+      "resource": {
+        "resourceType": "Binary",
+        "id": "b-09-note-hp",
+        "contentType": "text/html",
+        "data": "PGRpdiBjbGFzcz0iZm10Q29udiI+PHA+NTYgeWVhciBvbGQgd29tYW4gYWRtaXR0ZWQgZm9yIGFsY29ob2wgd2l0aGRyYXdhbC4gU2hlIGFza2VkIHRoYXQgdGhpcyBzdGF5IGJlIGtlcHQgcHJpdmF0ZS48L3A+PC9kaXY+"
+      },
+      "search": {
+        "mode": "match"
+      }
+    }
+  ]
+}

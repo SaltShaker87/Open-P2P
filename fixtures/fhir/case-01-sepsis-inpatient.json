@@ -12,7 +12,7 @@
       {
         "system": "https://example.org/open-p2p/synthetic",
         "code": "free-text",
-        "display": "Synthetic chart. Clear inpatient picture with a two-midnight expectation written at admission."
+        "display": ""
       }
     ]
   },
@@ -97,7 +97,7 @@
           {
             "attachment": {
               "contentType": "text/plain",
-              "data": "NzQgeWVhciBvbGQgd29tYW4gYWRtaXR0ZWQgdG8gbWVkaWNpbmUgZm9yIHNlcHRpYyBzaG9jayBmcm9tIHBuZXVtb25pYSByZXF1aXJpbmcgbm9yZXBpbmVwaHJpbmUgYWZ0ZXIgZmx1aWRzLgpMYWN0YXRlIDQuOC4gVGVtcCAzOS4xLCBIUiAxMjgsIEJQIDgyLzQ4LCBSUiAyOC4KSSBleHBlY3QgdGhpcyBwYXRpZW50IHRvIHJlcXVpcmUgaG9zcGl0YWwgY2FyZSBzcGFubmluZyBhdCBsZWFzdCB0d28gbWlkbmlnaHRzIGZvciBJViBhbnRpYmlvdGljcyBhbmQgYmxvb2QgcHJlc3N1cmUgc3VwcG9ydC4="
+              "data": "NzcgeWVhciBvbGQgd29tYW4gYWRtaXR0ZWQgdG8gbWVkaWNpbmUgZm9yIHNlcHRpYyBzaG9jayBmcm9tIHBuZXVtb25pYSByZXF1aXJpbmcgbm9yZXBpbmVwaHJpbmUgYWZ0ZXIgZmx1aWRzLgpMYWN0YXRlIDQuOC4gVGVtcCAzOS4xLCBIUiAxMjgsIEJQIDgyLzQ4LCBSUiAyOC4KSSBleHBlY3QgdGhpcyBwYXRpZW50IHRvIHJlcXVpcmUgaG9zcGl0YWwgY2FyZSBzcGFubmluZyBhdCBsZWFzdCB0d28gbWlkbmlnaHRzIGZvciBJViBhbnRpYmlvdGljcyBhbmQgYmxvb2QgcHJlc3N1cmUgc3VwcG9ydC4="
             }
           }
         ]

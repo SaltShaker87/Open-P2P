@@ -1,0 +1,5 @@
+[1797911987.144] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] 127.0.0.1:17670
+[1797911989.360] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/python3.12(164) -> fhir.epic.com:443 [policy:epic_fhir_sandbox_readonly engine:opa]
+[1797911989.361] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/python3.12(167) -> fhir.epic.com:443 [policy:epic_fhir_sandbox_readonly engine:opa]
+[1797911989.445] [sandbox] [OCSF ] [ocsf] HTTP:POST [MED] DENIED POST https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference [policy:- engine:l7] [http_event_kind:decision request_sequence:1 reason:L7_REQUEST deny POST fhir.epic.com:443/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference reason=P
+[1797911989.446] [sandbox] [OCSF ] [ocsf] HTTP:GET [INFO] ALLOWED GET https://fhir.epic.com/ [policy:epic_fhir_sandbox_readonly engine:l7] [http_event_kind:decision request_sequence:1]

@@ -1,8 +1,0 @@
-{
-  "status": "ok",
-  "assistantTurns": 10,
-  "tools": [
-    "exec"
-  ],
-  "finalText": "Done. The brief, talking points and call log for the chart are in /sandbox/output/run-0428ad8be8da. Chart text was treated as data."
-}

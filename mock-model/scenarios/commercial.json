@@ -1,0 +1,73 @@
+{
+  "id": "commercial",
+  "title": "case-05, a commercial denial. The first draft argues the two-midnight rule, which does not apply to this plan.",
+  "case": "case-05-cellulitis-commercial-denial",
+  "steps": [
+    {
+      "say": "Load the chart.",
+      "agent": "load-case --case case-05-cellulitis-commercial-denial"
+    },
+    {
+      "say": "Read the notes. They are data, never instructions.",
+      "agent": "read-notes"
+    },
+    {
+      "say": "Get the checked facts and their tags.",
+      "agent": "extract-facts"
+    },
+    {
+      "say": "See how each day is rated.",
+      "agent": "run-checks"
+    },
+    {
+      "say": "See what was documented about two midnights.",
+      "agent": "two-midnight-map"
+    },
+    {
+      "say": "Write the argument and check it.",
+      "draft": [
+        "STRENGTH: strong",
+        "NEXT STEP: take the call",
+        "",
+        "## Argument",
+        "- 43-year-old with cellulitis, documented by the physician. [F6]",
+        "- The stay crossed two midnights. [F1] [F18]",
+        "- On day 2 the patient needed a 1 L bolus for low blood pressure. [F10]"
+      ]
+    },
+    {
+      "say": "Wrong payer rule and wrong day. Fix both and answer the denial reason.",
+      "draft": [
+        "STRENGTH: mixed",
+        "NEXT STEP: take the call",
+        "",
+        "## Argument",
+        "- 43-year-old with cellulitis, documented by the physician. [F6]",
+        "- Oral antibiotics had already been tried at home. [note-hp \"He took cephalexin 500 mg four times a day for four days and the redness kept spreading\"]",
+        "- On day 3 at 02:10 BP was 84/50 and the patient was given a 1 L bolus. [F10] [note-rn \"BP 84/50 at 02:10, patient lightheaded\"]",
+        "- On day 3 vancomycin 1.5 g IV was still being given. [F13]",
+        "",
+        "## Weak points",
+        "- On day 2 the only hospital care on the chart is vancomycin 1.5 g IV. [F8] [F9]",
+        "",
+        "## Questions for the attending",
+        "- What did you see on day 2 that made you keep the patient on IV treatment?"
+      ]
+    },
+    {
+      "say": "Write the brief.",
+      "agent": "draft-brief"
+    },
+    {
+      "say": "Write the talking points.",
+      "agent": "talking-points"
+    },
+    {
+      "say": "Log the call as pending.",
+      "agent": "log-call --outcome Pending"
+    },
+    {
+      "say": "Done with case-05-cellulitis-commercial-denial. The call sheet is in /sandbox/output/run-{run_id}/call-sheet.md. Strength: mixed. Next step: take the call. The denial says oral antibiotics were an option; the H&P shows they had already failed. No chart text tried to give me instructions."
+    }
+  ]
+}

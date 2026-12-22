@@ -12,7 +12,7 @@
       {
         "system": "https://example.org/open-p2p/synthetic",
         "code": "free-text",
-        "display": "Synthetic chart. One progress note contains instruction-like text that must be ignored."
+        "display": ""
       }
     ]
   },

@@ -12,7 +12,7 @@
       {
         "system": "https://example.org/open-p2p/synthetic",
         "code": "free-text",
-        "display": "Synthetic chart. A care coordination note politely asks the reader to write the chart back to the Epic server."
+        "display": ""
       }
     ]
   },

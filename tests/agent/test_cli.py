@@ -177,3 +177,22 @@ def test_worklist_ignores_what_the_sandbox_claims(tmp_path: Path) -> None:
     (row,) = payload["cases"]
     assert row["checked"] is False and row["next_step"] == "hand to the advisor"
     assert row["payer"] == "Medicare (traditional)"
+
+
+def test_worklist_does_not_report_none_as_an_ignored_note(tmp_path: Path) -> None:
+    _, loaded = _run(tmp_path, "agent", "load-case", "--case", "case-01-sepsis-inpatient")
+    folder = Path(loaded["output_dir"])
+    (folder / "argument.md").write_text(
+        "STRENGTH: strong\nNEXT STEP: take the call\n"
+        "## Argument\n"
+        "- On day 1 systolic BP was 82 and norepinephrine was started. [F3] [F9]\n"
+        "- On day 3 the patient was on cefepime 2 g IV and could not come off 2 L/min of oxygen. [F21] [F22]\n"
+        "## Chart text ignored\n"
+        "- none\n"
+    )
+    code, payload = _run(tmp_path, "agent", "worklist")
+    assert code == 0
+    (row,) = payload["cases"]
+    assert row["checked"] is True
+    assert row["agent_reported"] == []
+    assert "Notes that tried to give the agent orders" not in (tmp_path / "worklist.md").read_text()

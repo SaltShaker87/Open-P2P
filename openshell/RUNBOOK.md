@@ -100,6 +100,7 @@ Start llama-server yourself; the demo never does. One slot and a large context m
 
 ~~~bash
 ~/llama.cpp/build/bin/llama-server -m ~/models/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf \
+  --alias NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M \
   --host 127.0.0.1 --port 8410 --jinja -np 1 -c 65536 -ngl 99
 curl -s http://127.0.0.1:8410/v1/models        # the id must match openclaw.config.json5, or pass --model <id>
 

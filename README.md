@@ -61,7 +61,7 @@ HTTP:POST DENIED  POST https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4
 
 The other patient's chart is a real file in the image that any user may read. A plain container prints it. In the sandbox the same command gets `Permission denied`. The demo runs both, so the block is shown against a control.
 
-The policy is 35 lines: [openshell/policy.yaml](openshell/policy.yaml). Saved evidence: [openshell/evidence/](openshell/evidence/).
+The policy is 35 lines: [openshell/policy.yaml](openshell/policy.yaml). Saved evidence: [openshell/evidence/](openshell/evidence/). Sample outputs: [worklist](demo/samples/worklist.md) and [case-04 call sheet](demo/samples/case-04/call-sheet.md).
 
 ## Try it
 
@@ -69,7 +69,7 @@ The policy is 35 lines: [openshell/policy.yaml](openshell/policy.yaml). Saved ev
 
 ```bash
 git clone https://github.com/SaltShaker87/Open-P2P && cd Open-P2P
-uv run python demo/try_local.py commercial
+uv run python demo/try_local.py commercial   # or: writeback, injected, weak, clean
 ```
 
 A scripted model plays the agent. The checker, the drafts and the call sheet are real. The sandbox is not part of this one.

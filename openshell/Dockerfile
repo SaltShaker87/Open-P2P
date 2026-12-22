@@ -1,6 +1,6 @@
 # Open P2P sandbox image: Python 3.12 + Advisor Prep (read-only under /opt/advisor-prep),
 # synthetic FHIR fixtures (read-only under /sandbox/input), non-root user "sandbox" (uid 1000).
-# Build from the repo root:  docker build -f openshell/Dockerfile -t open-p2p-sandbox:0.1 .
+# Build from the repo root:  docker build -f openshell/Dockerfile -t open-p2p-sandbox:0.2 .
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

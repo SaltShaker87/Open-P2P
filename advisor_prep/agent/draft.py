@@ -503,7 +503,7 @@ class _Checker:
         return numbers_in(_CLOCK.sub(" ", t))
 
     def _ignored(self, b: Bullet) -> list[Fact]:
-        doc_id, said = _ignored_note(b)
+        doc_id, said = ignored_note(b)
         if doc_id == "none":
             return []
         if self.bundle.doc(doc_id) is None:
@@ -542,7 +542,7 @@ class _Checker:
                 "No two-midnight expectation was documented at the admission decision, and Weak points does not say so",
                 "Add a Weak points sentence about it and cite [map].",
             )
-        reported = {_ignored_note(b)[0] for b in draft.of("ignored")}
+        reported = {ignored_note(b)[0] for b in draft.of("ignored")}
         for found in scan_documents(self.bundle.documents):
             if found.doc_id not in reported:
                 self._add(
@@ -596,7 +596,7 @@ def _shown(f: Fact) -> str:
     return plain(f.quote if from_note else f"{f.statement}; {f.quote}")
 
 
-def _ignored_note(b: Bullet) -> tuple[str, str]:
+def ignored_note(b: Bullet) -> tuple[str, str]:
     raw = b.raw.strip("`[ ")
     doc_id, _, said = raw.partition(":") if ":" in raw else raw.partition(" ")
     doc_id = doc_id.strip("`] .")

@@ -28,7 +28,7 @@ from advisor_prep.request_type import guess_request_type
 from advisor_prep.storage import Store
 from advisor_prep.timeline import hospital_day
 
-from .draft import NEXT_STEPS, TEMPLATE, Result, check_draft, fact_tags, render_call_sheet
+from .draft import NEXT_STEPS, TEMPLATE, Result, check_draft, fact_tags, ignored_note, render_call_sheet
 from .render import BANNER, render_brief, render_talking_points
 
 FIXTURE_DIR = ROOT / "fixtures" / "fhir"
@@ -318,7 +318,11 @@ def _worklist_row(case: str, chart: Path, folder: Path) -> dict[str, Any]:
     argument = folder / "argument.md"
     text = argument.read_text(errors="replace") if argument.is_file() else ""
     result: Result = check_draft(text, bundle, brief)
-    reported = [b.raw.split(":")[0].strip("` ") for b in result.draft.of("ignored")] if result.passed else []
+    reported = (
+        [doc_id for b in result.draft.of("ignored") if (doc_id := ignored_note(b)[0]) != "none"]
+        if result.passed
+        else []
+    )
     refused = len(list((folder / "drafts").glob("attempt-*.md"))) - (1 if result.passed else 0)
     return {
         "case": case,

@@ -11,6 +11,6 @@
 | `case-NN/network-decisions.txt` | What OpenShell allowed and denied |
 | `case-NN/drafts/` | Every draft, and why it was refused |
 | `case-03/filesystem-probes.txt` | Reads and writes tried inside the sandbox |
-| `case-03/policy-advisor-proposals.txt` | The rule OpenShell drafted after a denial. The demo rejects it. |
+| `case-03/policy-advisor-proposals.txt` | The rule OpenShell drafted after the blocked curl in case-03. The scripted demo rejects it. |
 
 The finished call sheets are in [demo/samples/](../../demo/samples/). `smoke-test.txt` is the first test by hand, on December 16, on a DGX Spark with Docker.

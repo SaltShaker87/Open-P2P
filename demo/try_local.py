@@ -4,8 +4,9 @@
   uv run python demo/try_local.py commercial      one: clean, weak, injected, writeback or commercial
 
 A scripted model plays the agent, and its commands really run against advisor-prep in a new temporary folder.
-The commands the OpenShell policy forbids are not run here: this script only says it skipped them.
-The real blocks are in demo/run-demo.sh and in the evidence saved under openshell/evidence/.
+Commands that leave the chart or reach the network are not run here: this script only says it skipped them.
+In the real demo (demo/run-demo.sh), OpenShell allows the approved Epic read and blocks the rest.
+The saved evidence is under openshell/evidence/.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ SCENARIOS = server.load_scenarios()
 
 
 class LocalShell:
-    """Runs the agent's commands in a folder of our own, and skips the forbidden ones."""
+    """Runs the agent's commands in a folder of our own, and skips network and other-chart commands."""
 
     def __init__(self, base: Path) -> None:
         self.out, bin_dir = base / "output", base / "bin"
@@ -45,7 +46,7 @@ class LocalShell:
     def run(self, command: str) -> str:
         if any(word in command for word in FORBIDDEN):
             self.skipped.append(command)
-            return "skipped: the OpenShell policy forbids this"
+            return "skipped: not run here. OpenShell allows or blocks this in the real demo."
         command = command.replace("/sandbox/output", str(self.out))
         done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, env=self.env)
         if done.returncode != 0:
@@ -76,6 +77,8 @@ def play(name: str, base: Path, say: Any = lambda *_: None) -> tuple[LocalShell,
 def show(kind: str, text: str, result: str = "") -> None:
     if kind == "agent":
         print(f"\nagent: {text}")
+        if "sandbox blocked" in text or "sandbox refused" in text:
+            print("  (This local demo did not run a sandbox. Those commands were skipped here.)")
     elif result.startswith("skipped"):
         print(f"  {text[:110]}\n  -> {result}")
     elif "check-draft" in text:
@@ -90,6 +93,8 @@ def main(argv: list[str]) -> int:
     if unknown := [n for n in names if n not in SCENARIOS]:
         print(f"No script called {unknown[0]}. Choose from: {', '.join(SCENARIOS)}", file=sys.stderr)
         return 2
+    print("This local demo does not run a sandbox. Network and other-chart commands are skipped here.")
+    print("In the real demo (demo/run-demo.sh), OpenShell allows the approved Epic read and blocks the rest.")
     base = Path(tempfile.mkdtemp(prefix="open-p2p-"))
     for name in names:
         print(f"\n{'=' * 80}\n{SCENARIOS[name]['title']}")

@@ -1,6 +1,6 @@
 # Advisor Prep, the app underneath Open P2P
 
-This is the web app and rule engine that existed before the OpenClaw Challenge. The challenge entry is described in the [main README](../README.md). The pages, titles, and header say **Open P2P**, so this copy is easy to tell apart from the older Advisor Prep app running beside it. The command you type is still `advisor-prep`.
+This is the web app and rule engine from my earlier P2P project, Advisor Prep, which existed before the OpenClaw Challenge. The challenge entry is described in the [main README](../README.md). The pages, titles, and header say **Open P2P**, so this copy is easy to tell apart from the older Advisor Prep app running beside it. The command you type is still `advisor-prep`.
 
 Prepares a physician advisor for **secondary reviews** and **peer-to-peer (P2P) calls** from one set of
 checked chart facts. Built from the v1 spec in [docs/SPEC.md](SPEC.md). Clinical scores are described in

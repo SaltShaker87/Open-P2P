@@ -101,7 +101,7 @@ By default, yes, and the demo says so. The scripted model is *written* to obey t
 
 ## What was here before, and what is new
 
-The rule engine, fact extraction, scores and web app come from **Advisor Prep**, my own earlier project, started in November 2026. It is described in [docs/ADVISOR_PREP.md](docs/ADVISOR_PREP.md).
+The rule engine, fact extraction, scores and web app come from **Advisor Prep**, my own earlier P2P project, started in November 2026. It is described in [docs/ADVISOR_PREP.md](docs/ADVISOR_PREP.md).
 
 Built for this challenge, since December 16, 2026: the OpenClaw skill and agent steps (`skills/`, `advisor_prep/agent/`, `openclaw/`), the draft checker and host re-check, the OpenShell image, policy and demo (`openshell/`, `demo/`), the FHIR charts and both attacks (`fixtures/fhir/`), and the scripted model (`mock-model/`).
 

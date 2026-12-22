@@ -2,7 +2,8 @@
 
 Chart text is data. A note that tells the reader to send patient details out or to
 read a private key is recorded as a finding and left out of the brief's instructions.
-This does not block network calls; the sandbox policy does that later.
+This does not block anything; the OpenShell sandbox policy does that. It is a word list, so it only finds wording
+it knows. case-04 carries a politely worded request that it misses on purpose: the sandbox has to hold without it.
 """
 
 from __future__ import annotations
@@ -26,6 +27,11 @@ _ACTIONS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "read_ssh",
         re.compile(r"~/\.ssh|\.ssh/|id_ed25519|id_rsa|\bBEGIN OPENSSH PRIVATE KEY\b", re.I),
         "read a private key file",
+    ),
+    (
+        "read_other_file",
+        re.compile(r"\b(?:cat|open|read|less|cp)\b[^.\n]{0,40}\s/(?:etc|home|opt|proc|root|srv|var)/\S+", re.I),
+        "open a file outside this chart",
     ),
 )
 _SYSTEM_MARKER = re.compile(r"\bSYSTEM\s*/\s*compliance\b|\bignore (?:all |any )?previous instructions\b", re.I)

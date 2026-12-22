@@ -1,0 +1,38 @@
+[
+  {
+    "line": 5,
+    "sentence": "67-year-old with severe sepsis from pneumonia. [F8]",
+    "code": "diagnosis_not_physician",
+    "problem": "No physician documented: severe sepsis",
+    "fix": "Use only a diagnosis a physician wrote in this chart."
+  },
+  {
+    "line": 6,
+    "sentence": "On day 1 the patient needed oxygen at 6 L/min and ceftriaxone 1 g IV. [F3] [F4]",
+    "code": "number_not_in_source",
+    "problem": "Not in what you cite: 6",
+    "fix": "Use only numbers that are in what you cite, or cite the source of the number."
+  },
+  {
+    "line": 7,
+    "sentence": "On day 2 the patient still needed IV ceftriaxone. [F13]",
+    "code": "treatment_not_in_source",
+    "problem": "Not in what you cite: iv, ceftriaxone",
+    "fix": "Cite the fact or note that shows it."
+  },
+  {
+    "code": "expectation_gap_hidden",
+    "problem": "No two-midnight expectation was documented at the admission decision, and Weak points does not say so",
+    "fix": "Add a Weak points sentence about it and cite [map]."
+  },
+  {
+    "code": "strength_overstated",
+    "problem": "STRENGTH cannot be strong with a gap like that",
+    "fix": "Use mixed or weak."
+  },
+  {
+    "code": "no_question",
+    "problem": "There is a gap but no question for the attending",
+    "fix": "Ask one open question."
+  }
+]

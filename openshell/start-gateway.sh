@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the Open-P2P OpenShell gateway (docker driver) on 127.0.0.1:17670 in the foreground.
 set -euo pipefail
-H="$HOME/openshell-p2p"
+H="${P2P_HOME:-$HOME/openshell-p2p}"
 export PATH="$H/bin:$HOME/.local/bin:$PATH"
 export OPENSHELL_GATEWAY_CONFIG="$H/gateway.toml"
 export OPENSHELL_GATEWAY_CONFIG_DIR=

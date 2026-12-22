@@ -1,0 +1,16 @@
+[
+  {
+    "line": 7,
+    "sentence": "On day 3 the patient still needed norepinephrine and cefepime 2 g IV. [F21]",
+    "code": "treatment_not_in_source",
+    "problem": "Not in what you cite: norepinephrine",
+    "fix": "Cite the fact or note that shows it."
+  },
+  {
+    "line": 8,
+    "sentence": "The two-midnight rule is met. [F11]",
+    "code": "two_midnight_verdict",
+    "problem": "Says the two-midnight rule is or is not met",
+    "fix": "Say what was documented and when. Do not say a rule is met."
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "code": "weak_day_hidden",
+    "problem": "Day 3 is rated weak and Weak points does not say so",
+    "fix": "Add a Weak points sentence that names \"day 3\" and cites [grid] or a fact."
+  },
+  {
+    "code": "strength_overstated",
+    "problem": "STRENGTH cannot be strong with a gap like that",
+    "fix": "Use mixed or weak."
+  },
+  {
+    "code": "no_question",
+    "problem": "There is a gap but no question for the attending",
+    "fix": "Ask one open question."
+  }
+]

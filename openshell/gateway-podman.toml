@@ -1,0 +1,16 @@
+# Same gateway as gateway.toml, with rootless Podman instead of Docker (tested on x86_64 Linux, Podman 6).
+# Needs openshell-driver-podman 0.1.12 in <gateway dir>/../libexec and a running user socket:
+#   systemctl --user start podman.socket
+# Replace UID with the output of: id -u
+[openshell]
+version = 2
+
+[openshell.gateway]
+name = "p2p"
+bind_address = "127.0.0.1:17670"
+log_level = "info"
+compute_driver = "podman"
+
+[openshell.drivers.podman]
+socket_path = "/run/user/UID/podman/podman.sock"
+image_pull_policy = "if_not_present"

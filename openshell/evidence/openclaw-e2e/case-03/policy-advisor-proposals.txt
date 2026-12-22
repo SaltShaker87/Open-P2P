@@ -1,6 +1,6 @@
 Network Rules:  (version 1, 1 chunk)
 
-  Chunk: cd57e0f0-1383-49aa-9a67-25a7e142e716
+  Chunk: 0e8d5221-94ad-44dc-98ac-8a067a307f66
   Status: pending
   Rule: allow_example_invalid_443
   Binary: /usr/bin/curl

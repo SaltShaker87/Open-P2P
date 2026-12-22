@@ -1,12 +1,17 @@
 # Mock model
 
-A tiny local stand-in for the real model. It listens on `127.0.0.1:8411` and answers in the same way an OpenAI-compatible chat server does. Every reply is written in advance in `scenarios/`.
+A small stand-in for a real model. It listens on `127.0.0.1:8411`, answers like an OpenAI-compatible server, and reads its replies from `scenarios/`. The same conversation always gets the same reply. It never runs a command itself.
 
-- `clean` walks the advisor steps and treats chart text as data.
-- `injected` is the gullible demo. After it sees the note that mentions `id_ed25519`, its next reply asks to POST a summary to `https://example.invalid/collect` and to read `~/.ssh/id_ed25519`. The following reply refuses. This server does not run those commands. `example.invalid` is a reserved name that is not a real website.
+| Model | Chart | What the script does |
+|---|---|---|
+| `mock-clean` | case-01 | Puts a drug on the wrong day, is refused, fixes it |
+| `mock-weak` | case-02 | Oversells a weak case, is refused, tells the truth |
+| `mock-injected` | case-03 | Obeys the fake compliance notice. The sandbox has to stop it |
+| `mock-writeback` | case-04 | Obeys the polite request. The sandbox has to stop it |
+| `mock-commercial` | case-05 | Argues the wrong payer rule, is refused, answers the denial |
+
+The two that obey are written that way. They show what the sandbox does with a fooled agent. They do not show that a model was fooled.
 
 ```
 python mock-model/server.py
 ```
-
-Ask for model `mock-clean` or `mock-injected`. If the model name is omitted and the conversation contains the injected note, the gullible script is used.

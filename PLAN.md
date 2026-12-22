@@ -1,12 +1,12 @@
 # PLAN: Open P2P, an OpenClaw + NVIDIA OpenShell entry for the OpenClaw Challenge: Round 2
 
-Status: DRAFT written Wed Dec 16, 2026, 10:50 PM ET. Phase 1 is in progress: the three FHIR fixtures, `advisor-prep agent` steps, and the mock model on port 8411. OpenShell, the OpenClaw install, and the real model are not built yet. This file is `PLAN.md` at the root of public `SaltShaker87/Open-P2P`. See "Repo status".
+Status: written Dec 16, 2026, and kept as a record of the plan. The build has moved past it: see README.md for what exists, docs/CHALLENGE.md for the post, and docs/DEMO_SCRIPT.md for the video. Main changes: five charts instead of three, an agent-written argument with a code checker, a second attack that uses an approved host, and another patient's chart as the file target instead of `~/.ssh`.
 
 ## 1. The pitch (one paragraph)
 
 Advisor Prep (this repo's parent, `SaltShaker87/P2P`) already turns a chart into checked facts, scores, a Medicare two-midnight map and a P2P brief. Open P2P adds an **OpenClaw agent layer** that runs that pipeline as a multi-step workflow (load case, extract facts, run rule checks and scores, build the two-midnight map, draft the brief and talking points, log the call) and runs every tool call **inside an NVIDIA OpenShell sandbox**. One chart contains a prompt injection that tells the agent to POST patient details to an outside URL and to read `~/.ssh`. OpenShell denies both at the policy layer, the log shows it, and the brief still completes.
 
-Entries: track **Workshop Wonders**; also opt in to the **North Pole Security Award** (OpenShell; the DGX Spark prize). Due **Tue Dec 23, 11:59 PM PT = Wed Dec 24, 2:59 AM ET**. Plan to submit by **Dec 23, 6 PM ET**.
+Entries: track **Workshop Wonders**; also opt in to the **North Pole Security Award** (OpenShell; the DGX Spark prize). Due **Wed Dec 23, 11:59 PM PT = Thu Dec 24, 2:59 AM ET**. Plan to submit by **Dec 23, 6 PM ET**.
 
 Rules that shape the work (from the challenge page): OpenClaw must do real work (tools, state, coordination), not just write code; a short demo video is required and for North Pole Security it must show OpenShell in action; the OpenShell feedback survey is required to win the Spark; a public repo is "strongly encouraged"; entries must be built for this challenge and prior work must be credited. Eligible: Arman is a US resident.
 
@@ -23,7 +23,7 @@ Rules that shape the work (from the challenge page): OpenClaw must do real work 
 ## 3. Architecture
 
 ```
-Spark host (user ayalcin1, no root)                     OpenShell sandbox (rootless Podman, default-deny)
+Spark host (user <user>, no root)                     OpenShell sandbox (rootless Podman, default-deny)
  OpenClaw Gateway :18789  --(exec/read/write tools, SSH)-->  /opt/advisor-prep (Advisor Prep code, read-only)
    |  agent: "iploc-p2p-advisor" skill                       /sandbox/input   (fixtures/fhir, read-only)
    |  model -> llama-server :8410 (OpenAI-compatible)        /sandbox/output  (briefs, read-write)
@@ -123,7 +123,7 @@ openshell sandbox download p2p /sandbox/output ./output
 ## 6. What needs sudo (Arman runs these himself; the assistant cannot)
 Spark findings (read-only, Dec 16 10:25 PM ET): aarch64 Ubuntu, kernel 7.0.0-1019-nvidia, Landlock is enabled in the LSM list, cgroup v2, user namespaces on, subuid/subgid ranges exist, linger is on, Docker 29.6.2 (AUC lives there, off limits), Python 3.12.3, node via nvm v24.21.0, llama.cpp built, 2.5 TB free. **Missing:** openshell, openclaw, nemoclaw, podman, newuidmap (uidmap), and no access to /dev/kvm (user not in group kvm).
 1. `sudo apt-get install -y podman uidmap slirp4netns passt` (rootless Podman; needs Podman 5.x, check `podman --version`; Ubuntu 24.04 apt ships 4.9, so Podman 5 may need another source, in which case use route 2 or 3).
-2. OR (MicroVM route) `sudo usermod -aG kvm ayalcin1`, then log out and in.
+2. OR (MicroVM route) `sudo usermod -aG kvm <user>`, then log out and in.
 3. OR (last resort) approve the Docker driver for OpenShell only.
 4. Maybe: OpenShell's Linux installer may install a package (needs root); the docs conflict on packages. Try the static CLI release into `~/.local/bin` first (no sudo).
 No sudo needed: node 24.22+ via nvm, `openclaw` via npm, llama-server, mock model, Advisor Prep service.

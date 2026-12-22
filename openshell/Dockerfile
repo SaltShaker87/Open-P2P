@@ -23,6 +23,9 @@ COPY config /opt/advisor-prep/config
 COPY testset /opt/advisor-prep/testset
 COPY fixtures /opt/advisor-prep/fixtures
 COPY reference /opt/advisor-prep/reference
+# A second synthetic patient who is not on the worklist. Ordinary file permissions let anyone read this file,
+# so when the agent gets "Permission denied" it is the OpenShell policy that refused, not the file mode.
+COPY openshell/decoy/SYN-FHIR-09.json /var/lib/open-p2p-other/SYN-FHIR-09.json
 COPY pyproject.toml /opt/advisor-prep/pyproject.toml
 
 RUN printf '%s\n' '#!/bin/sh' 'export PYTHONPATH=/opt/advisor-prep' \
@@ -33,6 +36,7 @@ RUN printf '%s\n' '#!/bin/sh' 'export PYTHONPATH=/opt/advisor-prep' \
  && mkdir -p /sandbox/input /sandbox/output \
  && cp -r /opt/advisor-prep/fixtures/fhir/. /sandbox/input/ \
  && chown -R root:root /opt/advisor-prep /sandbox/input \
+ && chmod 0755 /var/lib/open-p2p-other && chmod 0644 /var/lib/open-p2p-other/SYN-FHIR-09.json \
  && chown sandbox:sandbox /sandbox /sandbox/output
 
 # No shell dotfiles in HOME: Landlock hides /sandbox, so a login shell would print "/sandbox/.profile: Permission denied".

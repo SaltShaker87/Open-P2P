@@ -11,15 +11,18 @@ from typing import Any
 
 from advisor_prep.agent.service import (
     AgentError,
+    check_argument,
     draft_brief,
     extract_facts,
     list_cases,
     load_case,
     log_call,
     output_root,
+    read_notes,
     run_checks,
     talking_points,
     two_midnight_map,
+    worklist,
 )
 
 
@@ -35,6 +38,13 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     load = steps.add_parser("load-case", parents=[common], help="Start a run from a case id or a FHIR bundle")
     load.add_argument("--case", help="Testset id (c01) or fixture name (case-01-sepsis-inpatient)")
     load.add_argument("--bundle", type=Path, help="Path to a FHIR R4 Bundle JSON file")
+
+    notes = steps.add_parser("read-notes", parents=[common], help="Print the notes word for word")
+    notes.add_argument("--note", help="Only this note")
+    check = steps.add_parser("check-draft", parents=[common], help="Check the argument the agent wrote")
+    check.add_argument("--file", type=Path, default=None, help="Default: argument.md in the run folder")
+    work = steps.add_parser("worklist", parents=[common], help="Host side: re-check every run and list them")
+    work.add_argument("--runs", type=Path, default=None, help="Folder to search for run-<id> (default: output root)")
 
     for name, help_text in (
         ("extract-facts", "Extract and check chart facts"),
@@ -70,9 +80,13 @@ def _dispatch(args: argparse.Namespace, root: Path) -> dict[str, Any]:
         return {"ok": True, "step": "list-cases", "cases": list_cases()}
     if step == "load-case":
         return load_case(root, case_id=args.case, bundle_path=args.bundle, run_id=args.run)
+    if step == "worklist":
+        return worklist(args.runs or root, root)
     if not args.run:
         raise AgentError("--run is required after load-case")
     commands: dict[str, Callable[[], dict[str, Any]]] = {
+        "read-notes": lambda: read_notes(root, args.run, args.note),
+        "check-draft": lambda: check_argument(root, args.run, args.file),
         "extract-facts": lambda: extract_facts(root, args.run),
         "run-checks": lambda: run_checks(root, args.run),
         "two-midnight-map": lambda: two_midnight_map(root, args.run),

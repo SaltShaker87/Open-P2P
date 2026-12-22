@@ -1,0 +1,16 @@
+[
+  {
+    "line": 6,
+    "sentence": "The stay crossed two midnights. [F1] [F18]",
+    "code": "two_midnight_wrong_payer",
+    "problem": "Two-midnight content for a commercial plan",
+    "fix": "Remove it. Two-midnight only applies to Medicare and Medicare Advantage."
+  },
+  {
+    "line": 7,
+    "sentence": "On day 2 the patient needed a 1 L bolus for low blood pressure. [F10]",
+    "code": "day_mismatch",
+    "problem": "Says day [2]; cited facts are on day [3]",
+    "fix": "Use the day of the fact you cite, or cite a fact from that day."
+  }
+]

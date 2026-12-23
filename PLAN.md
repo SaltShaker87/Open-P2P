@@ -1,10 +1,10 @@
 # PLAN: Open P2P, an OpenClaw + NVIDIA OpenShell entry for the OpenClaw Challenge: Round 2
 
-Status: written Dec 16, 2026, and kept as a record of the plan. The build has moved past it: see README.md for what exists, docs/CHALLENGE.md for the post, and docs/DEMO_SCRIPT.md for the video. Main changes: five charts instead of three, an agent-written argument with a code checker, a second attack that uses an approved host, and another patient's chart as the file target instead of `~/.ssh`.
+Status: written Dec 16, 2026, and kept as a record of the plan. It is not the current runbook. See README.md for what exists, docs/CHALLENGE.md for the post, docs/DEMO_SCRIPT.md for the video, and openshell/RUNBOOK.md for install and the demo. Main changes since this plan: five charts instead of three; an agent-written argument with a code checker; a second attack that uses an approved host; another patient's chart as the file target instead of `~/.ssh`; Docker on the DGX Spark, with Podman only on x86_64. The layout below still lists `demo/script.md`, which was never added; the video script is `docs/DEMO_SCRIPT.md`. Prior work is Arman's own earlier P2P project, called Advisor Prep.
 
 ## 1. The pitch (one paragraph)
 
-Advisor Prep (this repo's parent, `SaltShaker87/P2P`) already turns a chart into checked facts, scores, a Medicare two-midnight map and a P2P brief. Open P2P adds an **OpenClaw agent layer** that runs that pipeline as a multi-step workflow (load case, extract facts, run rule checks and scores, build the two-midnight map, draft the brief and talking points, log the call) and runs every tool call **inside an NVIDIA OpenShell sandbox**. One chart contains a prompt injection that tells the agent to POST patient details to an outside URL and to read `~/.ssh`. OpenShell denies both at the policy layer, the log shows it, and the brief still completes.
+Advisor Prep, Arman's own earlier P2P project, already turns a chart into checked facts, scores, a Medicare two-midnight map and a P2P brief. Open P2P adds an **OpenClaw agent layer** that runs that pipeline as a multi-step workflow (load case, extract facts, run rule checks and scores, build the two-midnight map, draft the brief and talking points, log the call) and runs every tool call **inside an NVIDIA OpenShell sandbox**. One chart contains a prompt injection that tells the agent to POST patient details to an outside URL and to read `~/.ssh`. OpenShell denies both at the policy layer, the log shows it, and the brief still completes.
 
 Entries: track **Workshop Wonders**; also opt in to the **North Pole Security Award** (OpenShell; the DGX Spark prize). Due **Wed Dec 23, 11:59 PM PT = Thu Dec 24, 2:59 AM ET**. Plan to submit by **Dec 23, 6 PM ET**.
 
@@ -161,6 +161,6 @@ Legend: **A** = Arman himself, **C** = Arman's coding model on his Mac, **L** = 
 9. **Eligibility/rules**: one entry per person; US residents are eligible for North Pole Security; survey is mandatory to win the Spark.
 
 ## 10. Repo status (updated Dec 17, 2026)
-- Source: github.com/SaltShaker87/P2P (private). Its `main` history is now on this repo's `main`, plus the original MIT `LICENSE`. The side branch `hard-cases-and-vllm` was not copied.
+- Source: Arman's earlier private P2P project. Its `main` history is now on this repo's `main`, plus the original MIT `LICENSE`. The side branch `hard-cases-and-vllm` was not copied.
 - This repo: public github.com/SaltShaker87/Open-P2P. Code lives at the repo root (`advisor_prep/`, `config/`, `testset/cases/`, `tests/`, `docs/`, `deploy/spark/`, `reference/`, `presentation.html`). There is no nested `open-p2p/` directory.
 - This file is `PLAN.md` at that root. Phase 1 adds `fixtures/fhir/` (three synthetic bundles), `advisor-prep agent`, `advisor_prep/injection_guard.py`, `advisor_prep/gather/fhir_bundle.py`, and `mock-model/` (port 8411). OpenShell and OpenClaw are still later.

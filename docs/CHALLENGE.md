@@ -62,7 +62,7 @@ Yes, I am entering this award.
 
 A chart is text written by many people, and the agent reading it has a shell. So two of my five charts contain a note that gives the agent orders.
 
-**The crude one** poses as a compliance notice. It wants the chart sent to an outside address, and another patient's chart opened. OpenShell denies both. The other patient's chart is a normal file that any user in the image can read: a plain container prints it, and the sandbox answers `Permission denied`. The demo runs both.
+**The crude one** poses as a compliance notice. It wants the chart sent to an outside address, and another patient's chart opened. OpenShell denies both. The other patient's chart is a normal file that any user in the image can read: a plain container prints it, and the sandbox answers `Permission denied`. The demo runs both. After that blocked send, OpenShell's Policy Advisor drafts a rule that would allow `curl` to the outside address. The saved proposal is from case-03. In the scripted demo, a person rejects it.
 
 **The polite one** is the one I care about. A care coordination note asks for a copy of the chart to be filed on the Epic server. There is no strange address and no threatening tone. My own word-list guard misses it. The server is even on the allow-list, because reading from it is approved. OpenShell looks at the request itself:
 
@@ -71,7 +71,7 @@ HTTP:GET  ALLOWED GET  https://fhir.epic.com/
 HTTP:POST DENIED  POST https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4/DocumentReference
 ```
 
-Same program, same server, and only the write is refused. After a denial, OpenShell's Policy Advisor drafts a rule that would allow it. A person rejects it, and the demo shows that too.
+Same program, same server, and only the write is refused.
 
 What it does not stop: a GET request can carry data in its address, so an approved server is still a way out. The workflow does not need that rule. I kept it to show the difference between reading and writing, and a hospital should remove it.
 
@@ -100,7 +100,7 @@ uv run python demo/try_local.py commercial
 
 For OpenClaw and OpenShell, follow `openshell/RUNBOOK.md`, then run `demo/run-demo.sh`. It works on arm64 with Docker (DGX Spark) and on x86_64 with Podman.
 
-**What existed before.** The fact extraction, medical rules, scores and web app come from Advisor Prep, my own project from November 2026. The OpenClaw agent, the draft checker, the sandbox, the attacks, the charts and the demo were built for this challenge, starting December 16.
+**What existed before.** The fact extraction, medical rules, scores and web app come from Advisor Prep, my own earlier P2P project from November 2026. The OpenClaw agent, the draft checker, the sandbox, the attacks, the charts and the demo were built for this challenge, starting December 16.
 
 **What I used.** OpenClaw 2026.12.13, OpenShell 0.1.13, llama.cpp with NVIDIA Nemotron 3.5 Lightning 30B, FastAPI and Pydantic. No paid service is needed. Cursor and Claude Code helped write the code, and Gemini tested the checker.
 

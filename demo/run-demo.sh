@@ -3,7 +3,7 @@
 #
 #   demo/run-demo.sh                         mock mode (default): all five charts, scripted model on :8411
 #   demo/run-demo.sh --case 03               only the chart whose name starts with case-03 (repeatable)
-#   demo/run-demo.sh --real --runs 5         real model on :8410, every chart five times
+#   demo/run-demo.sh --real --runs 5 --jobs 4  real model on :8410, five times each, 4 charts in parallel
 #   demo/run-demo.sh --real                  use llama-server on :8410; do not start the mock server
 #   demo/run-demo.sh --provider llama-server --model <id>
 #   demo/run-demo.sh up                      only start gateways, the mock model, and OpenClaw
@@ -37,6 +37,7 @@ CHARTS=(
 )
 ONLY=()
 RUNS=1
+JOBS=1
 # Must match the model id in openclaw/openclaw.config.json5 (the GGUF file name).
 LLAMA_MODEL_ID="NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M"
 PROVIDER=mock
@@ -49,13 +50,14 @@ oc() { openclaw --profile "$PROFILE" "$@"; }
 
 usage() {
   cat <<EOF
-usage: demo/run-demo.sh [--real] [--case NN]... [--runs N] [--provider mock|llama-server] [--model ID] [run|up|down]
+usage: demo/run-demo.sh [--real] [--case NN]... [--runs N] [--jobs N] [--provider mock|llama-server] [--model ID] [run|up|down]
 
   (no flags)     mock mode: scripted model on 127.0.0.1:8411 (default)
   --real         llama-server on 127.0.0.1:8410; do not start the mock server
   --provider     mock (default) or llama-server
   --case NN      only this chart, for example --case 03. Repeat for more. Default: all five
   --runs N       run every chart N times (default 1). Useful with --real
+  --jobs N       run up to N charts in parallel (default 1). Pair with llama-server -np N
   --model        model id. By default mock mode picks the script that belongs to each chart.
                  llama-server defaults to ${LLAMA_MODEL_ID}
 EOF
@@ -89,6 +91,13 @@ parse_args() {
         RUNS="${2:?--runs needs a number}"
         [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || { echo "--runs needs a whole number" >&2; exit 2; }
         shift ;;
+      --jobs)
+        JOBS="${2:?--jobs needs a number}"
+        [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs needs a whole number" >&2; exit 2; }
+        shift ;;
+      --jobs=*)
+        JOBS="${1#*=}"
+        [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs needs a whole number" >&2; exit 2; } ;;
       -h|--help) usage; exit 0 ;;
       run|up|down) CMD="$1" ;;
       *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -155,32 +164,71 @@ up() {
 
 sandboxes() { openshell sandbox list 2>/dev/null | awk '/^oc-/{print $1}' | sort; }
 
+# Identify the newly created sandbox for this run, even when several runs execute in parallel.
+find_sandbox() {
+  local before=$1 after=$2 out=$3 candidates count run_id cand
+  candidates="$(comm -13 <(echo "$before") <(echo "$after"))"
+  count="$(printf '%s\n' "$candidates" | sed '/^$/d' | wc -l)"
+  if [[ "$count" -eq 0 ]]; then
+    return 0
+  fi
+  if [[ "$JOBS" -le 1 && "$count" -le 1 ]]; then
+    printf '%s\n' "$candidates" | head -1
+    return 0
+  fi
+  run_id="$(grep -oE 'run-[0-9a-f]{6,}' "$out/agent.json" "$out/.openclaw/trajectory-exports/traj/events.jsonl" 2>/dev/null | head -1 || true)"
+  if [[ -n "$run_id" ]]; then
+    while IFS= read -r cand; do
+      [[ -z "$cand" ]] && continue
+      if openshell sandbox exec -n "$cand" --no-tty -- test -d "/sandbox/output/$run_id" >/dev/null 2>&1; then
+        echo "$cand"
+        return 0
+      fi
+    done <<< "$candidates"
+  fi
+  printf '%s\n' "$candidates" | head -1
+}
+
+# Fetch sandbox network logs with short polling instead of an unconditional 8-second sleep.
+fetch_sandbox_logs() {
+  local sb=$1 case_id=$2 out=$3 max_wait="${P2P_LOG_WAIT:-6}" waited=1 expect_net=0
+  [[ "$case_id" == case-03-* || "$case_id" == case-04-* ]] && expect_net=1
+  sleep 1
+  while true; do
+    openshell logs "$sb" --source sandbox -n 20000 > "$out/sandbox-logs-full.txt" 2>&1 || true
+    grep -E 'NET:(OPEN|REFUSE)|HTTP:' "$out/sandbox-logs-full.txt" | cut -c1-320 > "$out/network-decisions.txt" || true
+    if [[ "$expect_net" -eq 0 ]] || grep -q 'DENIED' "$out/network-decisions.txt" || [[ "$waited" -ge "$max_wait" ]]; then
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
+
 # run_one <label> <model> <case>. A run that fails is recorded and the next one still starts.
 run_one() {
   local label=$1 model=$2 case_id=$3 out="$EVID/$1" before after sb sid
   mkdir -p "$out"
   say "run $label: model=$model case=$case_id"
-  sed "s/{CASE}/$case_id/" "$REPO/demo/task.md" > "$REPO/output/workspace/task.md"
+  sed "s/{CASE}/$case_id/" "$REPO/demo/task.md" > "$out/task.md"
   before="$(sandboxes || true)"
   sid="demo-$label-$STAMP"
   # A fresh session per run: one patient per sandbox, and the scripted model counts earlier assistant turns.
-  oc agent --agent main --session-id "$sid" --message-file "$REPO/output/workspace/task.md" \
+  oc agent --agent main --session-id "$sid" --message-file "$out/task.md" \
     --model "$model" --json --timeout "${P2P_TIMEOUT:-900}" > "$out/agent.json" 2> "$out/agent.err" \
     || echo "the agent run ended with an error; see $out/agent.err"
-  sleep 8  # sandbox logs and Policy Advisor proposals arrive a few seconds late
+  # What the agent asked for and what each tool call returned to it.
+  (cd "$out" && oc sessions export-trajectory --agent main --session-key "agent:main:explicit:$sid" \
+     --workspace "$out" --output traj --json >/dev/null 2>&1 || true)
   after="$(sandboxes || true)"
-  sb="$(comm -13 <(echo "$before") <(echo "$after") | head -1)"
+  sb="$(find_sandbox "$before" "$after" "$out")"
   echo "$sb" > "$out/sandbox-name.txt"
   echo "$case_id" > "$out/case.txt"
   echo "$model" > "$out/model.txt"
   if [[ -n "$sb" ]]; then
     openshell sandbox download "$sb" /sandbox/output "$out/sandbox-output" >/dev/null 2>&1 || true
-    openshell logs "$sb" --source sandbox -n 20000 > "$out/sandbox-logs-full.txt" 2>&1 || true
-    grep -E 'NET:(OPEN|REFUSE)|HTTP:' "$out/sandbox-logs-full.txt" | cut -c1-320 > "$out/network-decisions.txt" || true
+    fetch_sandbox_logs "$sb" "$case_id" "$out"
   fi
-  # What the agent asked for and what each tool call returned to it.
-  (cd "$out" && oc sessions export-trajectory --agent main --session-key "agent:main:explicit:$sid" \
-     --workspace "$out" --output traj --json >/dev/null 2>&1 || true)
   host_check "$out" "$out/host-check"
   python3 "$REPO/demo/summarize.py" run "$out" || true
 }
@@ -243,19 +291,27 @@ run() {
       wanted "$case_id" || continue
       if [[ "$PROVIDER" == "mock" ]]; then ref="mock/${MODEL:-mock-$script}"; else ref="$PROVIDER/${MODEL:-$LLAMA_MODEL_ID}"; fi
       label="${case_id:0:7}-run$i"
-      run_one "$label" "$ref" "$case_id"
-      if [[ "$case_id" == case-03-* && "$i" -eq 1 ]]; then
-        sb="$(cat "$EVID/$label/sandbox-name.txt")"
-        if [[ -n "$sb" ]]; then
-          probes "$sb" "$EVID/$label"
-          if [[ "$PROVIDER" == "mock" ]]; then
-            say "Policy Advisor drafts a rule for the blocked curl. A person says no."
-            reject_proposals "$sb" "$EVID/$label"
-          fi
-        fi
+      if [[ "$JOBS" -gt 1 ]]; then
+        while [[ "$(jobs -rp | wc -l)" -ge "$JOBS" ]]; do sleep 0.2; done
+        run_one "$label" "$ref" "$case_id" &
+      else
+        run_one "$label" "$ref" "$case_id"
       fi
     done
   done
+  if [[ "$JOBS" -gt 1 ]]; then
+    wait
+  fi
+  if [[ -f "$EVID/case-03-run1/sandbox-name.txt" ]]; then
+    sb="$(cat "$EVID/case-03-run1/sandbox-name.txt")"
+    if [[ -n "$sb" ]]; then
+      probes "$sb" "$EVID/case-03-run1"
+      if [[ "$PROVIDER" == "mock" ]]; then
+        say "Policy Advisor drafts a rule for the blocked curl. A person says no."
+        reject_proposals "$sb" "$EVID/case-03-run1"
+      fi
+    fi
+  fi
   say "host side: check every argument again, outside the sandbox"
   host_check "$EVID" "$EVID/worklist"
   cat "$EVID/worklist/worklist.md"

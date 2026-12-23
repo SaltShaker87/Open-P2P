@@ -6,8 +6,10 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 # bash + iproute2 + curl: OpenShell sandbox plumbing and the denied-egress demo (curl is the "attacker" tool).
+# python3 (symlink to python3.12): OpenClaw's remote sandbox file tools call `python3`; policy.yaml still matches /usr/bin/python3.12.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3.12 python3.12-venv ca-certificates curl iproute2 bash \
+ && apt-get install -y --no-install-recommends python3 python3.12 python3.12-venv ca-certificates curl iproute2 bash \
+ && test -x /usr/bin/python3 \
  && rm -rf /var/lib/apt/lists/*
 
 # Ubuntu 24.04 ships a default "ubuntu" user at uid 1000; replace it with "sandbox".

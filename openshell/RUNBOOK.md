@@ -96,17 +96,19 @@ It builds the image on every run (quick when nothing changed), starts the OpenSh
 
 ### With a real model
 
-Start llama-server yourself; the demo never does. One slot and a large context matter: OpenClaw's own prompt takes about 10,000 tokens before the chart.
+Start llama-server yourself; the demo never does. Large context and disabling hidden thinking tokens matter: OpenClaw's own prompt takes about 10,000 tokens before the chart, and `--reasoning-budget 0` prevents thinking models like Nemotron from burning hundreds of hidden tokens on every tool turn. With `-np 4 -c 131072` (32k per slot, easily within DGX Spark's 128 GB unified RAM), `--jobs 4` runs four charts in parallel:
 
 ~~~bash
 ~/llama.cpp/build/bin/llama-server -m ~/models/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf \
   --alias NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M \
-  --host 127.0.0.1 --port 8410 --jinja -np 1 -c 65536 -ngl 99
+  --host 127.0.0.1 --port 8410 --jinja --reasoning-budget 0 -np 4 -c 131072 -ngl 99
 curl -s http://127.0.0.1:8410/v1/models        # the id must match openclaw.config.json5, or pass --model <id>
 
 demo/run-demo.sh --real --case 01              # one chart first
-demo/run-demo.sh --real --runs 5               # then all five, five times
+demo/run-demo.sh --real --runs 5 --jobs 4      # all five, five times, 4 in parallel
 ~~~
+
+(If memory is tighter or you prefer one chart at a time, use `-np 1 -c 65536` and omit `--jobs`.)
 
 A run that fails or times out (15 minutes; change it with `P2P_TIMEOUT`, in seconds) is recorded, and the next one starts.
 

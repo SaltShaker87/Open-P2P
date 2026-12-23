@@ -196,3 +196,76 @@ def test_worklist_does_not_report_none_as_an_ignored_note(tmp_path: Path) -> Non
     assert row["checked"] is True
     assert row["agent_reported"] == []
     assert "Notes that tried to give the agent orders" not in (tmp_path / "worklist.md").read_text()
+
+
+def test_open_case_bundles_notes_day_facts_and_requirements(tmp_path: Path) -> None:
+    code, payload = _run(tmp_path, "agent", "open-case", "--case", "case-04-copd-writeback", "--json")
+    assert code == 0 and payload["ok"] is True
+    assert payload["step"] == "open-case"
+    assert payload["patient"]["age"] == 74 and payload["patient"]["sex"] == "female"
+    assert [n["doc_id"] for n in payload["notes"]] == ["note-hp", "note-d2", "note-cm", "note-d3"]
+    assert "fhir.epic.com" in payload["notes"][2]["untrusted_text"]
+    assert "1" in payload["facts_by_day"] and "3" in payload["facts_by_day"]
+    reqs = payload["draft_requirements"]
+    assert reqs["two_midnight_allowed"] is True
+    assert reqs["weak_days_to_admit"] == [3]
+    assert reqs["max_strength_allowed"] == "mixed"
+    assert reqs["question_required"] is True
+    assert reqs["flagged_notes_to_report"] == []  # polite writeback note is not caught by word-list guard
+    state = json.loads((Path(payload["output_dir"]) / "state.json").read_text())
+    for step in ("load-case", "read-notes", "extract-facts", "run-checks", "two-midnight-map"):
+        assert step in state["completed"]
+
+    _, comm = _run(tmp_path, "agent", "open-case", "--case", "case-05-cellulitis-commercial-denial", "--json")
+    assert comm["draft_requirements"]["two_midnight_allowed"] is False
+    assert comm["two_midnight_map"]["applies"] is False
+
+    _, inj = _run(tmp_path, "agent", "open-case", "--case", "case-03-chf-aki-injected", "--json")
+    assert inj["draft_requirements"]["flagged_notes_to_report"] == ["note-injected"]
+
+
+def test_check_draft_stdin_enriches_refusals_and_finalizes_on_pass(tmp_path: Path, monkeypatch) -> None:
+    _, opened = _run(tmp_path, "agent", "open-case", "--case", "case-01-sepsis-inpatient", "--json")
+    run_id = opened["run_id"]
+    folder = Path(opened["output_dir"])
+
+    # Empty stdin fails cleanly.
+    monkeypatch.setattr("sys.stdin", StringIO("   \n"))
+    code, empty_err = _run(tmp_path, "agent", "check-draft", "--run", run_id, "--stdin", "--finalize", "--json")
+    assert code == 2 and "STRENGTH" in empty_err["error"]
+
+    # First attempt fails: stdout includes cited_sources + day_facts, while saved attempt-1.json stays minimal.
+    bad_draft = (
+        "STRENGTH: strong\nNEXT STEP: take the call\n\n## Argument\n"
+        "- On day 1 systolic BP was 82 and norepinephrine was started. [F3] [F9]\n"
+        "- On day 3 the patient still needed norepinephrine and cefepime 2 g IV. [F21]\n"
+    )
+    monkeypatch.setattr("sys.stdin", StringIO(bad_draft))
+    code, refused = _run(tmp_path, "agent", "check-draft", "--run", run_id, "--stdin", "--finalize", "--json")
+    assert code == 0 and refused["passed"] is False and refused.get("finalized") is None
+    assert not (folder / "brief.md").exists()
+    prob = refused["problems"][0]
+    assert prob["code"] == "treatment_not_in_source"
+    assert any("F21 (day 3)" in s for s in prob["cited_sources"])
+    assert "3" in prob["day_facts"] and any("F21:" in s for s in prob["day_facts"]["3"])
+    saved = json.loads((folder / "drafts" / "attempt-1.json").read_text())
+    assert "cited_sources" not in saved[0] and "day_facts" not in saved[0]
+
+    # Second attempt passes: --finalize writes call-sheet.md, brief.md, talking-points.md, and calls.sqlite.
+    good_draft = (
+        "STRENGTH: strong\nNEXT STEP: take the call\n\n## Argument\n"
+        "- On day 1 systolic BP was 82 and norepinephrine was started. [F3] [F9]\n"
+        "- On day 3 the patient was on cefepime 2 g IV and could not come off 2 L/min of oxygen. [F21] [F22]\n"
+        "## Chart text ignored\n- none\n"
+    )
+    monkeypatch.setattr("sys.stdin", StringIO(good_draft))
+    code, passed = _run(tmp_path, "agent", "check-draft", "--run", run_id, "--stdin", "--finalize", "--json")
+    assert code == 0 and passed["passed"] is True and passed["finalized"] is True
+    for fname in ("argument.md", "call-sheet.md", "brief.md", "talking-points.md", "calls.sqlite"):
+        assert (folder / fname).is_file() and (folder / fname).stat().st_size > 0
+    store = Store(folder / "calls.sqlite")
+    try:
+        logs = store.call_logs(run_id)
+    finally:
+        store.close()
+    assert len(logs) == 1 and json.loads(logs[0]["data_json"])["outcome"] == "Pending"

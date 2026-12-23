@@ -43,7 +43,7 @@
             name: "Nemotron 3.5 Lightning (llama-server)",
             reasoning: false,
             input: ["text"],
-            contextWindow: 65536 /* start llama-server with -np 1 -c 65536 */,
+            contextWindow: 65536 /* start llama-server with --reasoning-budget 0 -np 4 -c 131072 (or -np 1 -c 65536) */,
             maxTokens: 8192,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             compat: { supportsTools: true, toolSchemaProfile: "llamacpp" },

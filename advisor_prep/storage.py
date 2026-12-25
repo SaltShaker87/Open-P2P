@@ -12,11 +12,13 @@ import secrets
 import sqlite3
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -138,6 +140,8 @@ class Store:
         if str(path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self._deid_cache: dict[Callable[..., Any], tuple[int | None, Any, int]] = {}
+        self._deid_build_lock = threading.Lock()  # one rebuild at a time, without holding self.lock
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -398,7 +402,33 @@ class Store:
 
     def deid_log(self) -> list[dict[str, Any]]:
         with self.lock:
-            rows = self.db.execute("SELECT * FROM deid_log ORDER BY id DESC").fetchall()
+            rows = self._deid_rows()
+        return self._parse_deid(rows)
+
+    def deid_derived(self, build: Callable[[list[dict[str, Any]]], T]) -> tuple[T, int]:
+        """(build(deid_log()), row count), recomputed only after a row is added.
+
+        The log is permanent and grows forever, so it is not re-read on every request. Rows are only
+        ever appended, so the newest id (read from the database, so another process's writes count)
+        tells whether the cached result is current. The result is shared between requests: do not
+        mutate it.
+        """
+        with self._deid_build_lock:
+            with self.lock:
+                newest = self.db.execute("SELECT max(id) FROM deid_log").fetchone()[0]
+                cached = self._deid_cache.get(build)
+                if cached and cached[0] == newest:
+                    return cached[1], cached[2]
+                rows = self._deid_rows()
+            value = build(self._parse_deid(rows))  # outside self.lock: other requests keep running
+            self._deid_cache[build] = (newest, value, len(rows))
+            return value, len(rows)
+
+    def _deid_rows(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM deid_log ORDER BY id DESC").fetchall()
+
+    @staticmethod
+    def _parse_deid(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         out = []
         for r in rows:
             d = dict(r)

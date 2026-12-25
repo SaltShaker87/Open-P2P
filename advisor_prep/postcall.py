@@ -214,16 +214,3 @@ def learning_stats(deid: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         k: {"accepted": v["accepted"], "presented": v["presented"], "by_payer": dict(v["by_payer"])}
         for k, v in stats.items()
     }
-
-
-def payer_history(deid: list[dict[str, Any]], payer: str) -> list[dict[str, Any]]:
-    return [
-        {
-            "outcome": r["outcome"],
-            "day_challenged": r["day_challenged"],
-            "accepted_items": r["accepted_items"],
-            "diagnosis_category": r["diagnosis_category"],
-        }
-        for r in deid
-        if r["payer"] == payer
-    ]

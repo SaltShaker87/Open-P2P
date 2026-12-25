@@ -285,7 +285,8 @@ def load_settings(path: Path | None = None) -> Settings:
     for (section, key), attr in _MAP.items():
         env = os.environ.get(f"ADVISOR_PREP_{section}_{key}".upper())
         if env is not None:
-            setattr(settings, attr, _coerce(env, getattr(settings, attr)))
+            # Coerce to the declared type: settings.toml may hold `600` for a float field.
+            setattr(settings, attr, _coerce(env, getattr(Settings, attr)))
     return settings
 
 

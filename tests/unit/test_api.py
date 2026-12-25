@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from advisor_prep.config import Settings
 from advisor_prep.postcall import EXCEL_COLUMNS
 from advisor_prep.storage import Store
-from advisor_prep.web.app import create_app
+from advisor_prep.web.app import STATIC, create_app
 
 
 def new_case(client: TestClient, case_id: str = "c01", **extra: str) -> str:
@@ -38,6 +39,42 @@ def test_no_caching_headers(client: TestClient) -> None:
     r = client.get("/api/cases")
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_api_json_is_gzipped_and_never_cached(client: TestClient) -> None:
+    cid = new_case(client)
+    plain = client.get(f"/api/cases/{cid}", headers={"Accept-Encoding": "identity"})
+    zipped = client.get(f"/api/cases/{cid}", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in plain.headers
+    assert zipped.headers["content-encoding"] == "gzip"
+    assert zipped.headers["vary"] == "Accept-Encoding"
+    assert int(zipped.headers["content-length"]) < len(plain.content) / 2
+    assert zipped.json() == plain.json()  # the client decodes it identically
+    for r in (plain, zipped):
+        assert r.headers["cache-control"] == "no-store"
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_small_responses_are_not_compressed(client: TestClient) -> None:
+    r = client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in r.headers
+    assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("path", ["/static/app.js", "/static/styles.css", "/static/icon.svg"])
+def test_static_files_are_revalidated(client: TestClient, path: str) -> None:
+    first = client.get(path, headers={"Accept-Encoding": "gzip"})
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+    assert first.content == (STATIC / path.rsplit("/", 1)[-1]).read_bytes()
+    assert (first.headers.get("content-encoding") == "gzip") == (len(first.content) >= 1024)
+    for validator, header in (("etag", "If-None-Match"), ("last-modified", "If-Modified-Since")):
+        again = client.get(path, headers={header: first.headers[validator]})
+        assert again.status_code == 304 and not again.content
+        assert again.headers["cache-control"] == "no-cache"
+
+
+def test_index_page_is_never_cached(client: TestClient) -> None:
+    assert client.get("/").headers["cache-control"] == "no-store"
 
 
 def test_case_flow(client: TestClient, store: Store) -> None:

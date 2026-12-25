@@ -564,3 +564,70 @@ def test_ask_and_review_surface_the_retry_instead_of_an_empty_answer(settings: S
     model_calls = [item for item in calls if item["messages"][-1]["content"] != "Reply with OK."]
     assert model_calls
     assert all(item.get("reasoning_effort") == "none" for item in model_calls)
+
+
+def _scripted(outcomes: list[str]) -> tuple[httpx.MockTransport, list[str]]:
+    """One outcome per request; the last one repeats."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        kind = outcomes[min(len(seen), len(outcomes) - 1)]
+        seen.append(kind)
+        if kind == "connect":
+            raise httpx.ConnectError("refused", request=request)
+        if kind == "timeout":
+            raise httpx.ReadTimeout("no answer", request=request)
+        if kind == "dropped":
+            raise httpx.RemoteProtocolError("server disconnected", request=request)
+        if kind == "500":
+            return httpx.Response(500, json={"error": "boom"})
+        content = "not json" if kind == "garbage" else json.dumps({"facts": [GOOD]})
+        return httpx.Response(200, json=_completion(content))
+
+    return httpx.MockTransport(handler), seen
+
+
+@pytest.mark.parametrize("failure", ["connect", "timeout", "dropped"])
+def test_unresponsive_endpoint_skips_the_remaining_notes(settings: Settings, failure: str) -> None:
+    transport, seen = _scripted([failure])
+    ext = LLMExtractor(LLMClient(settings, transport=transport))
+    bundle = bundle_for("c01")
+    assert ext.extract(bundle) == []
+    assert len(seen) == 2
+    assert len(ext.errors) == len(bundle.documents)
+    skipped = ext.errors[2:]
+    assert all(e.endswith("skipped: model endpoint did not respond") for e in skipped)
+    assert all(f"({d.doc_id})" in e for d, e in zip(bundle.documents[2:], skipped, strict=True))
+
+
+@pytest.mark.parametrize(
+    "outcomes",
+    [
+        ["garbage"],
+        ["500"],
+        ["timeout", "ok"],  # one blip
+        ["timeout", "500", "timeout", "garbage", "timeout", "ok"],  # never two in a row
+    ],
+)
+def test_per_note_failures_do_not_skip_notes(settings: Settings, outcomes: list[str]) -> None:
+    transport, seen = _scripted(outcomes)
+    ext = LLMExtractor(LLMClient(settings, transport=transport))
+    bundle = bundle_for("c01")
+    facts = ext.extract(bundle)
+    assert len(seen) == len(bundle.documents)
+    assert len(facts) == seen.count("ok")
+    assert len(ext.errors) == len(seen) - seen.count("ok")
+    assert not any("skipped" in e for e in ext.errors)
+
+
+def test_connect_timeout_is_short_and_read_timeout_is_configured() -> None:
+    timeout = LLMClient(Settings(model_timeout=600.0)).http.timeout
+    assert (timeout.connect, timeout.read) == (10.0, 600.0)
+    assert LLMClient(Settings(model_timeout=2.0)).http.timeout.connect == 2.0
+
+
+def test_float_env_override_of_a_whole_number_in_settings_toml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg = tmp_path / "settings.toml"
+    cfg.write_text("[model]\ntimeout_seconds = 600\n")
+    monkeypatch.setenv("ADVISOR_PREP_MODEL_TIMEOUT_SECONDS", "5.5")
+    assert load_settings(cfg).model_timeout == 5.5

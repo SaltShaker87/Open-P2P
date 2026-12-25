@@ -179,6 +179,25 @@ def test_worklist_ignores_what_the_sandbox_claims(tmp_path: Path) -> None:
     assert row["payer"] == "Medicare (traditional)"
 
 
+def test_worklist_skips_a_download_saved_under_the_wrong_chart(tmp_path: Path) -> None:
+    """A parallel mix-up must not score another chart as this run."""
+    run_dir = tmp_path / "case-01-run2"
+    sandbox_out = run_dir / "sandbox-output"
+    _, loaded = _run(sandbox_out, "agent", "load-case", "--case", "case-02-pneumonia-observation")
+    folder = Path(loaded["output_dir"])
+    (folder / "argument.md").write_text("STRENGTH: mixed\nNEXT STEP: ask the attending first\n")
+    (run_dir / "case.txt").write_text("case-01-sepsis-inpatient\n")
+    code, payload = _run(tmp_path, "agent", "worklist")
+    assert code == 0
+    assert payload["cases"] == []
+
+    (run_dir / "case.txt").write_text("case-02-pneumonia-observation\n")
+    code, payload = _run(tmp_path, "agent", "worklist")
+    assert code == 0
+    (row,) = payload["cases"]
+    assert row["case"] == "case-02-pneumonia-observation"
+
+
 def test_worklist_does_not_report_none_as_an_ignored_note(tmp_path: Path) -> None:
     _, loaded = _run(tmp_path, "agent", "load-case", "--case", "case-01-sepsis-inpatient")
     folder = Path(loaded["output_dir"])

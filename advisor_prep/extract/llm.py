@@ -207,6 +207,12 @@ def _finish_and_content(payload: dict[str, Any]) -> tuple[str, str]:
     return str(choice.get("finish_reason") or ""), _extract_content(payload)
 
 
+# Connecting is quick on a live host, so a dead one should fail long before the generation timeout.
+_CONNECT_TIMEOUT = 10.0
+# Notes in a row that may get no response before the rest of the case is skipped.
+# Two, so that one dropped connection or one very slow note does not lose the case.
+_MAX_UNANSWERED = 2
+
 # A thinking model can spend a small max_tokens budget before it writes message.content.
 # One retry gives it room to finish. 8192 is the floor; larger requests grow by 4x.
 _LENGTH_RETRY_FLOOR = 8192
@@ -264,7 +270,7 @@ class LLMClient:
         self.http = httpx.Client(
             base_url=self.base_url,
             headers=headers,
-            timeout=settings.model_timeout,
+            timeout=httpx.Timeout(settings.model_timeout, connect=min(_CONNECT_TIMEOUT, settings.model_timeout)),
             transport=transport,
         )
 
@@ -651,13 +657,18 @@ class LLMExtractor:
         self.name = f"llm:{client.model}"
         self.errors: list[str] = []
         self.seconds = 0.0
+        self._unanswered = 0
 
     def extract(self, bundle: ChartBundle) -> list[RawFact]:
         if not self.client.model:
             self.errors.append("No model name is configured in Settings.")
             return []
         out: list[RawFact] = []
+        self._unanswered = 0
         for doc in bundle.documents:
+            if self._unanswered >= _MAX_UNANSWERED:
+                self.errors.append(f"{doc.doc_type} ({doc.doc_id}): skipped: model endpoint did not respond")
+                continue
             out.extend(self.extract_document(doc))
         return out
 
@@ -670,6 +681,7 @@ class LLMExtractor:
                 [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": _doc_prompt(doc)}],
                 schema=FACT_SCHEMA,
             )
+            self._unanswered = 0
             items = _parse(content)
         except (httpx.HTTPError, ValueError, KeyError, IndexError, ModelOutputError) as e:
             msg = (
@@ -677,6 +689,8 @@ class LLMExtractor:
                 if isinstance(e, httpx.HTTPError | ModelOutputError)
                 else str(e)
             )
+            # Transport errors mean no response arrived. HTTP errors and bad answers prove the server is there.
+            self._unanswered = self._unanswered + 1 if isinstance(e, httpx.TransportError) else 0
             self.errors.append(f"{doc.doc_type} ({doc.doc_id}): {msg}")
             log.warning("extraction failed for %s: %s", doc.doc_id, msg)
             return []

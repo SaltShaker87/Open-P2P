@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -429,3 +429,81 @@ def test_real_mode_refuses_fhir_payer_override(settings: Settings, store: Store)
         c.post("/api/login", json={"username": "a", "password": "long-enough-pw"})
         r = c.post("/api/cases", json={"source": "fhir", "patient_id": "p1", "payer": "Medicare"})
         assert r.status_code == 403
+
+
+def queue_rows(store: Store, count: int) -> list[str]:
+    """Bare queue rows, two per second so the cursor has to break created_at ties. Newest first."""
+    ids = [
+        store.create_case(
+            created_by="advisor",
+            source="testset",
+            patient_name=f"Queue, Patient{i}",
+            mrn=f"SYN-{i}",
+            encounter_id=None,
+            payer="Harvard Pilgrim",
+            nurse_message="",
+            request_type="denial",
+            bundle_json="{}",
+        )
+        for i in range(count)
+    ]
+    stamps = {cid: (datetime(2025, 1, 1) + timedelta(seconds=i // 2)).isoformat() for i, cid in enumerate(ids)}
+    for cid, stamp in stamps.items():
+        store.update_case(cid, created_at=stamp)
+    return sorted(ids, key=lambda cid: (stamps[cid], cid), reverse=True)
+
+
+def test_queue_is_paged_newest_first(client: TestClient, store: Store) -> None:
+    newest_first = queue_rows(store, 105)
+    first = client.get("/api/cases").json()
+    assert [c["id"] for c in first["cases"]] == newest_first[:100]
+    assert first["total"] == 105 and first["next_cursor"]
+
+    seen: list[str] = []
+    cursor = None
+    while True:
+        params = {"limit": 7} | ({"before": cursor} if cursor else {})
+        page = client.get("/api/cases", params=params).json()
+        assert page["total"] == 105 and len(page["cases"]) <= 7
+        seen += [c["id"] for c in page["cases"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert seen == newest_first  # nothing skipped or repeated at page edges
+
+    last = client.get("/api/cases", params={"limit": 105}).json()
+    assert len(last["cases"]) == 105 and last["next_cursor"] is None
+
+
+def test_queue_rejects_bad_page_requests(client: TestClient) -> None:
+    for params in ({"limit": 0}, {"limit": 501}, {"before": "nonsense"}, {"before": ""}):
+        assert client.get("/api/cases", params=params).status_code == 422, params
+
+
+def test_follow_up_is_complete_whatever_the_page(client: TestClient, store: Store) -> None:
+    newest_first = queue_rows(store, 12)
+    due = newest_first[-2:]  # the two oldest, far off the first page
+    for cid in due:
+        store.update_case(cid, monitoring=1, follow_up_date=date.today().isoformat())
+    store.update_case(newest_first[0], monitoring=1, follow_up_date=(date.today() + timedelta(days=1)).isoformat())
+    first = client.get("/api/cases", params={"limit": 3}).json()
+    assert [c["id"] for c in first["follow_up"]] == due
+    assert all(c["request_type_label"] for c in first["follow_up"])
+    second = client.get("/api/cases", params={"limit": 3, "before": first["next_cursor"]}).json()
+    assert [c["id"] for c in second["follow_up"]] == due
+
+
+def test_queue_queries_use_indexes(store: Store) -> None:
+    def plan(sql: str, *args: object) -> str:
+        return " ".join(r["detail"] for r in store.db.execute(f"EXPLAIN QUERY PLAN {sql}", args))
+
+    names = {r["name"] for r in store.db.execute("PRAGMA index_list(cases)")}
+    assert {"cases_created", "cases_monitoring"} <= names
+    statements: list[str] = []
+    store.db.set_trace_callback(statements.append)
+    store.list_cases(10, ("2025-01-01T00:00:00", "x"))
+    store.follow_up_cases("2025-01-01")
+    store.db.set_trace_callback(None)
+    page_plan, follow_plan = (plan(s) for s in statements)
+    assert "cases_created" in page_plan and "TEMP B-TREE" not in page_plan
+    assert "cases_monitoring" in follow_plan and "TEMP B-TREE" not in follow_plan

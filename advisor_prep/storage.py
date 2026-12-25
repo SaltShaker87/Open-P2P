@@ -12,11 +12,13 @@ import secrets
 import sqlite3
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -63,6 +65,8 @@ CREATE TABLE IF NOT EXISTS cases (
     final_determination TEXT,
     final_determination_at TEXT
 );
+CREATE INDEX IF NOT EXISTS cases_created ON cases (created_at, id);
+CREATE INDEX IF NOT EXISTS cases_monitoring ON cases (created_at, id) WHERE monitoring = 1;
 CREATE TABLE IF NOT EXISTS access_log (
     id INTEGER PRIMARY KEY,
     ts TEXT NOT NULL,
@@ -114,6 +118,13 @@ CREATE TABLE IF NOT EXISTS app_settings (
 """
 
 
+# What one queue row needs. The chart and brief blobs are left out.
+QUEUE_COLUMNS = (
+    "id, created_at, source, patient_name, mrn, payer, payer_type, request_type, request_type_confirmed, "
+    "status, error, hospital_day, decision, monitoring, follow_up_date, final_determination"
+)
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -138,6 +149,8 @@ class Store:
         if str(path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self._deid_cache: dict[Callable[..., Any], tuple[int | None, Any, int]] = {}
+        self._deid_build_lock = threading.Lock()  # one rebuild at a time, without holding self.lock
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -296,12 +309,33 @@ class Store:
             row = self.db.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_cases(self) -> list[dict[str, Any]]:
+    def case_status(self, case_id: str) -> dict[str, Any] | None:
+        """Polled about once a second while a brief builds, so it skips the blobs."""
+        with self.lock:
+            row = self.db.execute("SELECT status, error FROM cases WHERE id=?", (case_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_cases(self, limit: int = 100, before: tuple[str, str] | None = None) -> list[dict[str, Any]]:
+        """One page of the queue, newest first. `before` is (created_at, id) of the last row already shown."""
+        where = "WHERE (created_at, id) < (?, ?) " if before else ""
         with self.lock:
             rows = self.db.execute(
-                "SELECT id, created_at, source, patient_name, mrn, payer, payer_type, request_type, "
-                "request_type_confirmed, status, error, hospital_day, decision, monitoring, follow_up_date, "
-                "final_determination FROM cases ORDER BY created_at DESC"
+                f"SELECT {QUEUE_COLUMNS} FROM cases {where}ORDER BY created_at DESC, id DESC LIMIT ?",
+                (*(before or ()), limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def count_cases(self) -> int:
+        with self.lock:
+            return self.db.execute("SELECT COUNT(*) FROM cases").fetchone()[0]
+
+    def follow_up_cases(self, today: str) -> list[dict[str, Any]]:
+        """Every Monitoring case that is due, however old: the queue's page limit does not apply."""
+        with self.lock:
+            rows = self.db.execute(
+                f"SELECT {QUEUE_COLUMNS} FROM cases WHERE monitoring = 1 AND COALESCE(follow_up_date, '') <= ? "
+                "ORDER BY created_at DESC, id DESC",
+                (today,),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -398,7 +432,33 @@ class Store:
 
     def deid_log(self) -> list[dict[str, Any]]:
         with self.lock:
-            rows = self.db.execute("SELECT * FROM deid_log ORDER BY id DESC").fetchall()
+            rows = self._deid_rows()
+        return self._parse_deid(rows)
+
+    def deid_derived(self, build: Callable[[list[dict[str, Any]]], T]) -> tuple[T, int]:
+        """(build(deid_log()), row count), recomputed only after a row is added.
+
+        The log is permanent and grows forever, so it is not re-read on every request. Rows are only
+        ever appended, so the newest id (read from the database, so another process's writes count)
+        tells whether the cached result is current. The result is shared between requests: do not
+        mutate it.
+        """
+        with self._deid_build_lock:
+            with self.lock:
+                newest = self.db.execute("SELECT max(id) FROM deid_log").fetchone()[0]
+                cached = self._deid_cache.get(build)
+                if cached and cached[0] == newest:
+                    return cached[1], cached[2]
+                rows = self._deid_rows()
+            value = build(self._parse_deid(rows))  # outside self.lock: other requests keep running
+            self._deid_cache[build] = (newest, value, len(rows))
+            return value, len(rows)
+
+    def _deid_rows(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM deid_log ORDER BY id DESC").fetchall()
+
+    @staticmethod
+    def _parse_deid(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         out = []
         for r in rows:
             d = dict(r)

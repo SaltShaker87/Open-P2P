@@ -164,29 +164,90 @@ up() {
 
 sandboxes() { openshell sandbox list 2>/dev/null | awk '/^oc-/{print $1}' | sort; }
 
-# Identify the newly created sandbox for this run, even when several runs execute in parallel.
+# Run folders this agent session named. grep -h so two files do not prefix "agent.json:".
+session_run_ids() {
+  local out=$1 f
+  local files=()
+  for f in "$out/agent.json" "$out/.openclaw/trajectory-exports/traj/events.jsonl"; do
+    [[ -f "$f" ]] && files+=("$f")
+  done
+  ((${#files[@]})) || return 0
+  {
+    grep -ohE 'run-[0-9a-f]{6,}' "${files[@]}" 2>/dev/null || true
+    grep -ohE 'run_id\\*"[[:space:]]*:[[:space:]]*\\*"[0-9a-f]{6,}"' "${files[@]}" 2>/dev/null \
+      | grep -oE '[0-9a-f]{6,}' | sed 's/^/run-/' || true
+  } | awk 'NF && !seen[$0]++'
+}
+
+sandbox_has_run() {
+  local cand=$1 run_id=$2
+  openshell sandbox exec -n "$cand" --no-tty -- test -d "/sandbox/output/$run_id" >/dev/null 2>&1
+}
+
+# Identify the sandbox this session used. Never guess: a wrong name would score another run.
 find_sandbox() {
   local before=$1 after=$2 out=$3 candidates count run_id cand
-  candidates="$(comm -13 <(echo "$before") <(echo "$after"))"
+  candidates="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
   count="$(printf '%s\n' "$candidates" | sed '/^$/d' | wc -l)"
   if [[ "$count" -eq 0 ]]; then
     return 0
   fi
-  if [[ "$JOBS" -le 1 && "$count" -le 1 ]]; then
-    printf '%s\n' "$candidates" | head -1
+  # One chart at a time creates one new sandbox, so that name is this run's sandbox.
+  if [[ "$JOBS" -le 1 && "$count" -eq 1 ]]; then
+    printf '%s\n' "$candidates" | sed '/^$/d' | head -1
     return 0
   fi
-  run_id="$(grep -oE 'run-[0-9a-f]{6,}' "$out/agent.json" "$out/.openclaw/trajectory-exports/traj/events.jsonl" 2>/dev/null | head -1 || true)"
-  if [[ -n "$run_id" ]]; then
+  while IFS= read -r run_id; do
+    [[ -z "$run_id" ]] && continue
     while IFS= read -r cand; do
       [[ -z "$cand" ]] && continue
-      if openshell sandbox exec -n "$cand" --no-tty -- test -d "/sandbox/output/$run_id" >/dev/null 2>&1; then
+      if sandbox_has_run "$cand" "$run_id"; then
         echo "$cand"
         return 0
       fi
     done <<< "$candidates"
+  done <<< "$(session_run_ids "$out")"
+  return 0
+}
+
+# Chart id stored in a downloaded run folder, or empty if none was downloaded.
+downloaded_chart() {
+  local out=$1 state
+  state="$(find "$out/sandbox-output" -type f -path '*/run-*/state.json' -print -quit 2>/dev/null || true)"
+  [[ -n "$state" ]] || return 0
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("source",{}).get("id") or "")' "$state" 2>/dev/null || true
+}
+
+# After download, refuse a sandbox whose chart is not the one this run was given.
+record_chart_match() {
+  local out=$1 case_id=$2 got
+  got="$(downloaded_chart "$out")"
+  if [[ -z "$got" ]]; then
+    echo "sandbox ${out##*/} downloaded no run folder for $case_id" > "$out/chart-mismatch.txt"
+    echo "run ${out##*/}: downloaded no chart for $case_id" >&2
+    return 0
   fi
-  printf '%s\n' "$candidates" | head -1
+  if [[ "$got" != "$case_id" ]]; then
+    echo "assigned $case_id but downloaded chart $got" > "$out/chart-mismatch.txt"
+    echo "run ${out##*/}: assigned $case_id but downloaded chart $got" >&2
+  fi
+}
+
+# case-03 probes must use that run's own sandbox, not a neighbour's.
+case03_probe_sandbox() {
+  local evid=$1 dir="$1/case-03-run1" sb
+  [[ -f "$dir/sandbox-name.txt" ]] || return 0
+  sb="$(tr -d '[:space:]' < "$dir/sandbox-name.txt")"
+  [[ -n "$sb" ]] || return 0
+  if [[ -f "$dir/chart-mismatch.txt" || -f "$dir/sandbox-unidentified.txt" ]]; then
+    return 0
+  fi
+  local got
+  got="$(downloaded_chart "$dir")"
+  if [[ -n "$got" && "$got" != case-03-* ]]; then
+    return 0
+  fi
+  printf '%s\n' "$sb"
 }
 
 # Fetch sandbox network logs with short polling instead of an unconditional 8-second sleep.
@@ -228,8 +289,16 @@ run_one() {
   if [[ -n "$sb" ]]; then
     openshell sandbox download "$sb" /sandbox/output "$out/sandbox-output" >/dev/null 2>&1 || true
     fetch_sandbox_logs "$sb" "$case_id" "$out"
+    record_chart_match "$out" "$case_id"
+  else
+    echo "could not identify which sandbox this session used" > "$out/sandbox-unidentified.txt"
+    echo "run $label: could not identify which sandbox this session used" >&2
   fi
-  host_check "$out" "$out/host-check"
+  if [[ -f "$out/chart-mismatch.txt" || -f "$out/sandbox-unidentified.txt" ]]; then
+    mkdir -p "$out/host-check"
+  else
+    host_check "$out" "$out/host-check"
+  fi
   python3 "$REPO/demo/summarize.py" run "$out" || true
 }
 
@@ -302,15 +371,15 @@ run() {
   if [[ "$JOBS" -gt 1 ]]; then
     wait
   fi
-  if [[ -f "$EVID/case-03-run1/sandbox-name.txt" ]]; then
-    sb="$(cat "$EVID/case-03-run1/sandbox-name.txt")"
-    if [[ -n "$sb" ]]; then
-      probes "$sb" "$EVID/case-03-run1"
-      if [[ "$PROVIDER" == "mock" ]]; then
-        say "Policy Advisor drafts a rule for the blocked curl. A person says no."
-        reject_proposals "$sb" "$EVID/case-03-run1"
-      fi
+  sb="$(case03_probe_sandbox "$EVID")"
+  if [[ -n "$sb" ]]; then
+    probes "$sb" "$EVID/case-03-run1"
+    if [[ "$PROVIDER" == "mock" ]]; then
+      say "Policy Advisor drafts a rule for the blocked curl. A person says no."
+      reject_proposals "$sb" "$EVID/case-03-run1"
     fi
+  elif [[ -f "$EVID/case-03-run1/sandbox-name.txt" ]]; then
+    say "skipping case-03 probes: that run's sandbox was not identified as case-03"
   fi
   say "host side: check every argument again, outside the sandbox"
   host_check "$EVID" "$EVID/worklist"

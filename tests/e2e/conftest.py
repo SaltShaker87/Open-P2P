@@ -57,15 +57,18 @@ def server(tmp_path: Path) -> Iterator[str]:
 
 
 @pytest.fixture
-def page(browser: Browser, server: str) -> Iterator[Page]:
+def page(browser: Browser, server: str, request: pytest.FixtureRequest) -> Iterator[Page]:
     ctx = browser.new_context(viewport={"width": 1440, "height": 900})
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     # The AI backup box returns 503 on purpose when no model is running; every other console error fails.
+    expected = ["status of 503"]
+    if request.node.get_closest_marker("breaks_network"):
+        expected.append("Failed to load resource: net::ERR_")
     pg.on(
         "console",
-        lambda m: errors.append(m.text) if m.type == "error" and "status of 503" not in m.text else None,
+        lambda m: errors.append(m.text) if m.type == "error" and not any(x in m.text for x in expected) else None,
     )
     pg.goto(f"{server}/#/login")
     pg.fill("#u", USER)

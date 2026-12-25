@@ -17,6 +17,7 @@ from advisor_prep.config import rules_vocab
 from advisor_prep.models import (
     Category,
     ChartBundle,
+    Document,
     Fact,
     PayerType,
     RawFact,
@@ -126,8 +127,12 @@ class RuleEngine:
         computed_day: int,
         physician_dx: set[str],
         physician_phrases: set[str],
+        docs: dict[str, Document] | None = None,
     ) -> list[Violation]:
-        """Return violations. Any violation means the fact is rejected."""
+        """Return violations. Any violation means the fact is rejected.
+
+        docs is bundle.docs_by_id(), for callers that check many facts.
+        """
         v: list[Violation] = []
         stmt = raw.statement
         item = f"{raw.statement} | quote: {raw.quote}"
@@ -139,7 +144,7 @@ class RuleEngine:
         if not raw.quote.strip():
             add(8, "no_quote", "Fact has no quoted source sentence")
         elif raw.source.kind == "note":
-            doc = bundle.doc(raw.source.ref_id)
+            doc = docs.get(raw.source.ref_id) if docs is not None else bundle.doc(raw.source.ref_id)
             if doc is None:
                 add(8, "unknown_source", f"Source document {raw.source.ref_id} not in chart")
             elif find_quote(raw.quote, doc.text) is None:

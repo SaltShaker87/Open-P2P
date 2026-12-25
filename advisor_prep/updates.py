@@ -408,6 +408,40 @@ def pick_tag(tags: list[Any]) -> str | None:
     return fallback
 
 
+def _head_state(root: Path) -> tuple[object, ...] | None:
+    """What decides ``git rev-parse HEAD`` for ``root``, read from the git files without running git.
+
+    Returns None for any layout this does not understand, so the caller asks git instead.
+    """
+    if "GIT_DIR" in os.environ or "GIT_COMMON_DIR" in os.environ:
+        return None
+    try:
+        git_dir = root / ".git"
+        if git_dir.is_file():  # a linked worktree or submodule: "gitdir: <path>"
+            git_dir = root / git_dir.read_text().strip().removeprefix("gitdir: ")
+        common = git_dir
+        if (git_dir / "commondir").is_file():
+            common = git_dir / (git_dir / "commondir").read_text().strip()
+        if (common / "reftable").exists():
+            return None
+        head = (git_dir / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return (head,)  # detached, as after Update now
+        try:
+            ref = (common / head.removeprefix("ref: ")).read_text().strip()
+        except FileNotFoundError:
+            ref = None  # the branch is only in packed-refs
+        if ref and ref.startswith("ref:"):
+            return None
+        packed = None
+        if ref is None:
+            st = (common / "packed-refs").stat()
+            packed = (st.st_ino, st.st_mtime_ns, st.st_size)
+        return (head, ref, packed)
+    except (OSError, UnicodeError):
+        return None
+
+
 class UpdateService:
     """Read this checkout and, when asked, replace it with a published commit."""
 
@@ -422,6 +456,7 @@ class UpdateService:
         self.runner = runner or SubprocessRunner()
         self.github = github or GitHubLookup()
         self.uv_bin = uv_bin if uv_bin is not None else (shutil.which("uv") or "uv")
+        self._sha_seen: tuple[tuple[object, ...], str] | None = None
 
     def _run(self, args: list[str]) -> CommandResult:
         _assert_argv(args)
@@ -440,9 +475,23 @@ class UpdateService:
             return None
         return sha
 
+    def _shown_sha(self) -> str | None:
+        """``read_sha`` for the pages, which poll: run git again only after HEAD has moved.
+
+        ``check`` and ``install`` always ask git.
+        """
+        state = _head_state(self.root)
+        if state is not None and self._sha_seen is not None and self._sha_seen[0] == state:
+            return self._sha_seen[1]
+        sha = self.read_sha()
+        # Remember it only if HEAD did not move while git was running.
+        if state is not None and sha is not None and _head_state(self.root) == state:
+            self._sha_seen = (state, sha)
+        return sha
+
     def local_summary(self) -> dict[str, Any]:
         version = package_version()
-        sha = self.read_sha()
+        sha = self._shown_sha()
         short = sha[:7] if sha else None
         summary = f"{version} · {short}" if short else f"{version} · not a git checkout"
         return {"version": version, "sha": sha, "sha_short": short, "git": sha is not None, "summary": summary}

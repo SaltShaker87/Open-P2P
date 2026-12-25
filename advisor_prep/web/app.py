@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -59,7 +60,6 @@ from advisor_prep.postcall import (
     excel_row,
     excel_values,
     learning_stats,
-    payer_history,
 )
 from advisor_prep.reference import entry as ref_entry
 from advisor_prep.reference import payer_entries
@@ -209,6 +209,10 @@ def _dt(s: str) -> datetime | None:
     return datetime.fromisoformat(s.replace("T", " ")) if s.strip() else None
 
 
+QUEUE_PAGE_SIZE = 100
+QUEUE_PAGE_MAX = 500
+
+
 def create_app(
     settings: Settings | None = None,
     store: Store | None = None,
@@ -257,11 +261,17 @@ def create_app(
     app.state.worker = worker
     app.state.updates = updates
 
+    # Added first so it sits inside the header middleware and sees whole bodies, which lets
+    # minimum_size work. No response carries the session token in its body (BREACH).
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
     @app.middleware("http")
     async def no_store(request: Request, call_next: Callable[[Request], Any]) -> Response:
         resp: Response = await call_next(request)
         # Nothing stored on personal computers: no browser caching of patient data.
-        resp.headers["Cache-Control"] = "no-store"
+        # The app's own files hold none, so the browser may keep them if it revalidates each time.
+        static = request.url.path.startswith("/static/")
+        resp.headers["Cache-Control"] = "no-cache" if static else "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
@@ -625,14 +635,28 @@ def create_app(
     # ------------------------------------------------------------ queue
 
     @app.get("/api/cases")
-    def cases(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
+    def cases(
+        limit: int = Query(QUEUE_PAGE_SIZE, ge=1, le=QUEUE_PAGE_MAX),
+        before: str | None = None,
+        u: dict[str, Any] = Depends(user),
+    ) -> dict[str, Any]:
+        """One page of the queue, newest first, plus the whole Follow-up list and the total count."""
         del u
-        rows = store.list_cases()
-        today = date.today().isoformat()
-        for r in rows:
+        cursor: tuple[str, str] | None = None
+        if before is not None:
+            created_at, sep, case_id = before.partition("|")
+            if not (created_at and sep and case_id):
+                raise HTTPException(422, "Invalid cursor")
+            cursor = (created_at, case_id)
+        # One extra row says whether there is another page.
+        rows = store.list_cases(limit + 1, cursor)
+        more = len(rows) > limit
+        rows = rows[:limit]
+        follow = store.follow_up_cases(date.today().isoformat())
+        for r in (*rows, *follow):
             r["request_type_label"] = REQUEST_TYPE_LABELS.get(RequestType(r["request_type"]), r["request_type"])
-        follow = [r for r in rows if r["monitoring"] and (r["follow_up_date"] or "") <= today]
-        return {"cases": rows, "follow_up": follow}
+        next_cursor = f"{rows[-1]['created_at']}|{rows[-1]['id']}" if more else None
+        return {"cases": rows, "follow_up": follow, "total": store.count_cases(), "next_cursor": next_cursor}
 
     @app.post("/api/cases")
     def new_case(body: NewCase, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
@@ -737,8 +761,7 @@ def create_app(
         if brief:
             out["brief"] = brief.model_dump(mode="json")
             out["changed"] = _changed_since(row, brief, engine).model_dump()
-            out["learning"] = learning_stats(store.deid_log())
-            out["payer_history"] = payer_history(store.deid_log(), brief.payer)
+            out["learning"], _ = store.deid_derived(learning_stats)
             refs = {r for sec in [*brief.secondary.sections(), brief.p2p.payer_panel] for r in sec.refs}
             out["references"] = {r: ref_entry(r) for r in refs if ref_entry(r)}
             out["payer_references"] = [
@@ -750,10 +773,10 @@ def create_app(
     @app.get("/api/cases/{case_id}/status")
     def case_status(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
         del u
-        row = store.get_case(case_id)
+        row = store.case_status(case_id)
         if not row:
             raise HTTPException(404, "Case not found")
-        return {"status": row["status"], "error": row["error"]}
+        return row
 
     @app.delete("/api/cases/{case_id}")
     def delete_case(case_id: str, u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
@@ -1003,10 +1026,10 @@ def create_app(
     def learning(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
         del u
         labels = {it["id"]: it.get("label", it["id"]) for it in care_items()}
-        stats = learning_stats(store.deid_log())
+        stats, records = store.deid_derived(learning_stats)
         return {
             "items": [{"id": k, "label": labels.get(k, k), **v} for k, v in sorted(stats.items())],
-            "records": len(store.deid_log()),
+            "records": records,
         }
 
     @app.exception_handler(HTTPException)

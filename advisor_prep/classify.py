@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 from advisor_prep.config import care_items
@@ -24,7 +26,7 @@ def _value_match(f: Fact, want: dict[str, Any]) -> bool:
     return all(f.exact_value.get(k) == v for k, v in want.items())
 
 
-def _matches(item: dict[str, Any], f: Fact, case_text: str) -> bool:
+def _matches(item: dict[str, Any], f: Fact, case_has: Callable[[tuple[str, ...]], bool]) -> bool:
     if f.category.value not in item.get("categories", []):
         return False
     if "route" in item and str(f.exact_value.get("route", "")).upper() != str(item["route"]).upper():
@@ -37,7 +39,7 @@ def _matches(item: dict[str, Any], f: Fact, case_text: str) -> bool:
     if terms and not prefix_match(_own_text(f), [str(t) for t in terms]):
         return False
     req = item.get("requires_case_terms")
-    return not (req and not prefix_match(case_text, [str(t) for t in req]))
+    return not (req and not case_has(tuple(str(t) for t in req)))
 
 
 def classify_facts(
@@ -56,8 +58,14 @@ def classify_facts(
     for d, t in doc_text_by_day.items():
         by_day[d].append(t.lower())
 
-    def text_through(day: int) -> str:
-        return " ".join(t for d, ts in by_day.items() if d <= day for t in ts)
+    # Many facts ask the same question of the same long text, so remember the answers (not the text).
+    @functools.cache
+    def case_has(terms: tuple[str, ...]) -> bool:
+        return prefix_match(case_text, terms)
+
+    @functools.cache
+    def seen_through(day: int, terms: tuple[str, ...]) -> bool:
+        return prefix_match(" ".join(t for d, ts in by_day.items() if d <= day for t in ts), terms)
 
     out = []
     for f in facts:
@@ -65,7 +73,7 @@ def classify_facts(
         f.loc_link = f.loc_label = f.challenge = f.note = None
         f.strength, f.direction = Strength.NONE, Direction.NEUTRAL
         for item in items:
-            if not _matches(item, f, case_text):
+            if not _matches(item, f, case_has):
                 continue
             strength = item.get("strength", "none")
             if strength == "lower":
@@ -77,7 +85,7 @@ def classify_facts(
                 elif item.get("weak_unless_value") and not _value_match(f, item["weak_unless_value"]):
                     f.strength = Strength.WEAK
                 weaken = item.get("weak_if_terms_on_or_before_day")
-                if weaken and f.strength != Strength.WEAK and prefix_match(text_through(f.hospital_day), weaken):
+                if weaken and f.strength != Strength.WEAK and seen_through(f.hospital_day, tuple(weaken)):
                     f.strength = Strength.WEAK
                 f.direction = Direction.INPATIENT
             f.loc_link = item["id"]

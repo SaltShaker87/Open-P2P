@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -293,14 +294,28 @@ def load_settings(path: Path | None = None) -> Settings:
     for (section, key), attr in _MAP.items():
         env = os.environ.get(f"ADVISOR_PREP_{section}_{key}".upper())
         if env is not None:
-            setattr(settings, attr, _coerce(env, getattr(settings, attr)))
+            # Coerce to the declared type: settings.toml may hold `600` for a float field.
+            setattr(settings, attr, _coerce(env, getattr(Settings, attr)))
     return settings
+
+
+# libyaml is about 10x faster; the pure Python loader is the fallback when PyYAML was built without it.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def parse_yaml(text: str) -> Any:
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
+def files_key(paths: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
+    """A cache key that changes when a file in ``paths`` is added, removed, or edited."""
+    return tuple((str(p), st.st_mtime_ns, st.st_size) for p in paths for st in [p.stat()])
 
 
 @cache
 def _load_yaml(name: str, mtime: float) -> dict[str, Any]:
     del mtime  # part of the cache key so edits to the file are picked up without a restart
-    return yaml.safe_load((CONFIG_DIR / name).read_text()) or {}
+    return parse_yaml((CONFIG_DIR / name).read_text()) or {}
 
 
 def load_yaml(name: str) -> dict[str, Any]:

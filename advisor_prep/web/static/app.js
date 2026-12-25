@@ -2,7 +2,22 @@
 "use strict";
 
 const app = document.getElementById("app");
-const state = { config: null, cache: new Map() };
+const state = { config: null, cache: new Map(), queue: null, queueWanted: 100 };
+
+const QUEUE_PAGE_SIZE = 100;
+const QUEUE_PAGE_MAX = 500;
+const POLL_MS = 1200;
+const POLL_MAX_MS = 30000;
+const POLL_TIMEOUT_MS = 20000;
+
+// Bumped on every navigation. A screen that awaited something checks its own copy before
+// painting, so a late response never lands on the screen the user has moved to (for example
+// one patient's chart appearing under another URL).
+let navToken = 0;
+function screenGuard() {
+  const token = navToken;
+  return () => token !== navToken;
+}
 
 // ------------------------------------------------------------------ theme
 
@@ -66,6 +81,9 @@ class ApiError extends Error {
   }
 }
 
+// The request never got a usable answer: offline, server down, or timed out.
+class NetworkError extends TypeError {}
+
 async function api(path, opts = {}) {
   const init = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
   if ((init.method || "GET").toUpperCase() !== "GET") {
@@ -76,12 +94,18 @@ async function api(path, opts = {}) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(opts.body);
   }
-  const res = await fetch(path, init);
+  if (opts.timeout) init.signal = AbortSignal.timeout(opts.timeout);
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch (e) {
+    throw new NetworkError(e.message);
+  }
   let data = null;
   try {
     data = await res.json();
-  } catch {
-    data = null;
+  } catch (e) {
+    if (res.ok) throw new NetworkError(e.message);
   }
   if (res.status === 401 && path !== "/api/login") {
     state.config = null;
@@ -581,7 +605,15 @@ dialog.addEventListener("click", (e) => {
   if (e.target === dialog) dialog.close();
 });
 
+let dialogSeq = 0;
+function dialogGuard() {
+  const seq = ++dialogSeq;
+  const left = screenGuard();
+  return () => left() || seq !== dialogSeq;
+}
+
 async function openSource(caseId, ids, index = 0) {
+  const stale = dialogGuard();
   const body = document.getElementById("source-body");
   const tabs =
     ids.length > 1
@@ -593,6 +625,7 @@ async function openSource(caseId, ids, index = 0) {
   if (!dialog.open) dialog.showModal();
   try {
     const s = await api(`/api/cases/${caseId}/facts/${ids[index]}/source`);
+    if (stale()) return;
     const before = esc(s.text.slice(0, s.start));
     const quote = esc(s.text.slice(s.start, s.end));
     const after = esc(s.text.slice(s.end));
@@ -606,6 +639,7 @@ async function openSource(caseId, ids, index = 0) {
     const mark = document.getElementById("src-mark");
     if (mark) mark.scrollIntoView({ block: "center" });
   } catch (e) {
+    if (stale()) return;
     body.innerHTML = `${tabs}<p class="err">${esc(e.message)}</p>`;
   }
   body.querySelectorAll("[data-src-tab]").forEach((b) =>
@@ -614,33 +648,39 @@ async function openSource(caseId, ids, index = 0) {
 }
 
 async function openTagSource(caseId, tag) {
+  const stale = dialogGuard();
   const body = document.getElementById("source-body");
   document.getElementById("source-title").textContent = tag;
   body.innerHTML = `<p class="muted">Loading…</p>`;
   if (!dialog.open) dialog.showModal();
   try {
     const s = await api(`/api/cases/${caseId}/packet-tags/${encodeURIComponent(tag)}`);
+    if (stale()) return;
     document.getElementById("source-title").textContent = `${s.tag} · ${s.label}`;
     body.innerHTML = `<div class="src-meta">${s.day ? `Day ${s.day} · ` : ""}${esc(fmtTime(s.datetime || ""))} · ${esc(s.kind)}</div>
       <p style="margin-bottom:10px"><strong>${esc(s.detail)}</strong></p>
       <div class="src-text" data-testid="source-text">${esc(s.text)}</div>`;
   } catch (e) {
+    if (stale()) return;
     body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
   }
 }
 
 async function openDocQuote(caseId, docId, quote) {
+  const stale = dialogGuard();
   const body = document.getElementById("source-body");
   body.innerHTML = `<p class="muted">Loading…</p>`;
   if (!dialog.open) dialog.showModal();
   try {
     const s = await api(`/api/cases/${caseId}/docs/${encodeURIComponent(docId)}/source?quote=${encodeURIComponent(quote)}`);
+    if (stale()) return;
     document.getElementById("source-title").textContent = s.label;
     body.innerHTML = `<div class="src-meta">Day ${s.day} · ${esc(fmtTime(s.datetime))}${s.author ? ` · ${esc(s.author)}` : ""}</div>
       <div class="src-text" data-testid="source-text">${esc(s.text.slice(0, s.start))}<mark id="src-mark">${esc(s.text.slice(s.start, s.end))}</mark>${esc(s.text.slice(s.end))}</div>`;
     const mark = document.getElementById("src-mark");
     if (mark) mark.scrollIntoView({ block: "center" });
   } catch (e) {
+    if (stale()) return;
     body.innerHTML = `<p class="err">${esc(e.message)}</p>`;
   }
 }
@@ -722,8 +762,10 @@ function renderLogin() {
 }
 
 async function ensureConfig(force = false) {
+  const left = screenGuard();
   if (!state.config || force) state.config = await api("/api/config");
   const c = state.config;
+  if (left()) return c;
   document.getElementById("topbar").hidden = false;
   document.getElementById("who").textContent = c.user.display_name;
   document.getElementById("mode-banner").textContent = c.data_mode === "real" ? "" : "Synthetic data only";
@@ -783,27 +825,136 @@ function caseRow(r) {
     <td class="actions">${actions}</td></tr>`;
 }
 
-async function renderQueue() {
-  await ensureConfig();
-  setNav("queue");
-  const data = await api("/api/cases");
+const queuePath = (limit, before) => `/api/cases?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+const isPending = (c) => c.status === "queued" || c.status === "building";
+
+// The newest `wanted` rows, in as few requests as the server's page cap allows.
+async function fetchQueue(wanted) {
+  const data = await api(queuePath(Math.min(wanted, QUEUE_PAGE_MAX)), { timeout: POLL_TIMEOUT_MS });
+  while (data.cases.length < wanted && data.next_cursor) {
+    const more = await api(queuePath(Math.min(wanted - data.cases.length, QUEUE_PAGE_MAX), data.next_cursor), {
+      timeout: POLL_TIMEOUT_MS,
+    });
+    data.cases.push(...more.cases);
+    data.next_cursor = more.next_cursor;
+  }
+  return data;
+}
+
+// Repaints only when something changed, and keeps keyboard focus on the same control.
+function paintQueue() {
+  const data = state.queue;
+  const signature = JSON.stringify(data);
+  const shown = app.querySelector("[data-screen=queue]");
+  if (shown && shown.queueSignature === signature) return;
+
+  const focused = shown && app.contains(document.activeElement) ? document.activeElement : null;
+  const href = focused && focused.getAttribute("href");
+  const sameHref = () => [...app.querySelectorAll("a")].filter((a) => a.getAttribute("href") === href);
+  const nth = href ? sameHref().indexOf(focused) : -1;
+  const focusedId = focused && focused.id;
+
   const head = `<thead><tr><th>Patient</th><th>Request</th><th>Payer</th><th>Day</th><th>Status</th><th>Decision</th><th></th></tr></thead>`;
   const follow = data.follow_up.length
     ? `<section class="card" data-testid="follow-up"><h2>Follow-up</h2><p class="small muted" style="margin-bottom:8px">Cases you marked Monitoring.</p>
         <table class="table">${head}<tbody>${data.follow_up.map(caseRow).join("")}</tbody></table></section>`
     : "";
+  const more = data.next_cursor
+    ? `<div class="row" style="margin-top:12px"><button class="btn" type="button" id="show-more" data-testid="show-more">Show more</button>
+        <span class="small muted" data-testid="shown-count">Showing ${data.cases.length} of ${data.total}</span></div>`
+    : "";
   const list = data.cases.length
-    ? `<table class="table" data-testid="queue-table">${head}<tbody>${data.cases.map(caseRow).join("")}</tbody></table>`
+    ? `<table class="table" data-testid="queue-table">${head}<tbody>${data.cases.map(caseRow).join("")}</tbody></table>${more}`
     : `<div class="empty">No cases yet. <a href="#/new">Add a case</a>.</div>`;
-  app.innerHTML = `<div class="pagehead"><h1>Queue</h1><span class="sub">${data.cases.length} case(s)</span>
+  app.innerHTML = `<div data-screen="queue"><div class="pagehead"><h1>Queue</h1><span class="sub">${data.total} case(s)</span>
       <div class="actions"><a class="btn primary" href="#/new">New case</a></div></div>
-    <div class="stack">${follow}<section class="card">${list}</section></div>`;
-  if (data.cases.some((c) => c.status === "queued" || c.status === "building")) {
-    schedulePoll(renderQueue, "#/queue");
+    <div class="stack">${follow}<section class="card">${list}</section></div></div>`;
+  app.querySelector("[data-screen=queue]").queueSignature = signature;
+  const button = document.getElementById("show-more");
+  if (button) button.addEventListener("click", showMore);
+
+  const again = href ? sameHref()[nth] : focusedId && document.getElementById(focusedId);
+  if (again) again.focus({ preventScroll: true });
+}
+
+// Each load takes a number; only the newest one may replace the rows.
+let queueSeq = 0;
+let loadingMore = false;
+
+async function refreshQueue() {
+  const left = screenGuard();
+  const seq = ++queueSeq;
+  const data = await fetchQueue(state.queueWanted);
+  if (left() || seq !== queueSeq) return;
+  state.queue = data;
+  paintQueue();
+}
+
+async function showMore() {
+  const left = screenGuard();
+  const button = document.getElementById("show-more");
+  const shownBefore = state.queue.cases.length;
+  const seq = ++queueSeq;
+  loadingMore = true;
+  button.disabled = true;
+  try {
+    const page = await api(queuePath(QUEUE_PAGE_SIZE, state.queue.next_cursor), { timeout: POLL_TIMEOUT_MS });
+    if (left() || seq !== queueSeq) return;
+    const cases = [...state.queue.cases, ...page.cases];
+    state.queue = { ...page, cases };
+    state.queueWanted = Math.max(cases.length, QUEUE_PAGE_SIZE);
+    paintQueue();
+    // The button was disabled, so focus fell to the page: put it on the first new row.
+    const row = app.querySelectorAll("[data-testid=queue-table] tbody tr")[shownBefore];
+    if (row) row.querySelector("a").focus({ preventScroll: true });
+    watchQueue();
+  } catch (e) {
+    if (left()) return;
+    button.disabled = false;
+    toast(e instanceof NetworkError ? "Could not load more cases. Try again." : e.message);
+  } finally {
+    loadingMore = false;
   }
 }
 
+// While briefs are building, ask about just those cases; reload the list when one changes,
+// and every tenth time anyway so cases added elsewhere still appear.
+function watchQueue() {
+  const rows = () => [...state.queue.cases, ...state.queue.follow_up].filter(isPending);
+  if (!rows().length) return;
+  let ticks = 0;
+  poll(async () => {
+    if (loadingMore) return true;
+    const left = screenGuard();
+    const pending = [...new Map(rows().map((c) => [c.id, c])).values()];
+    ticks += 1;
+    if (pending.length <= 5 && ticks % 10) {
+      const statuses = await Promise.all(pending.map((c) => caseStatus(c.id)));
+      if (left()) return false;
+      if (statuses.every((s, i) => s && s.status === pending[i].status)) return true;
+    }
+    await refreshQueue();
+    return rows().length > 0;
+  });
+}
+
+async function renderQueue() {
+  const left = screenGuard();
+  await ensureConfig();
+  if (left()) return;
+  setNav("queue");
+  const seq = ++queueSeq;
+  const data = await fetchQueue(state.queueWanted);
+  if (left() || seq !== queueSeq) return;
+  state.queue = data;
+  paintQueue();
+  watchQueue();
+}
+
+// ------------------------------------------------------------------ polling
+
 let pollTimer = null;
+let pollNow = null; // runs the waiting poll at once (used when the browser comes back online)
 let updateTimer = null;
 function stopUpdateWatch() {
   if (updateTimer) {
@@ -811,17 +962,63 @@ function stopUpdateWatch() {
     updateTimer = null;
   }
 }
-function schedulePoll(fn, hash) {
+
+function setConnectionLost(lost) {
+  document.getElementById("conn-lost").hidden = !lost;
+}
+
+function stopPoll() {
   clearTimeout(pollTimer);
-  pollTimer = setTimeout(() => {
-    if (location.hash === hash) fn();
-  }, 1200);
+  pollNow = null;
+  setConnectionLost(false);
+}
+
+// Calls `check` every 1.2 s until it resolves false or the user leaves the screen.
+// A failure never ends the loop: the wait doubles up to 30 s and a notice is shown.
+function poll(check) {
+  const left = screenGuard();
+  let failures = 0;
+  const run = async () => {
+    clearTimeout(pollTimer);
+    pollNow = null;
+    if (left()) return;
+    let again = true;
+    try {
+      again = await check();
+      if (left()) return;
+      failures = 0;
+      setConnectionLost(false);
+    } catch (e) {
+      if (left() || e.status === 401) return;
+      failures += 1;
+      setConnectionLost(true);
+    }
+    if (again) wait();
+  };
+  const wait = () => {
+    clearTimeout(pollTimer);
+    pollNow = run;
+    pollTimer = setTimeout(run, failures ? Math.min(1000 * 2 ** failures, POLL_MAX_MS) : POLL_MS);
+  };
+  wait();
+}
+
+// Resolves null when the case no longer exists.
+async function caseStatus(id) {
+  try {
+    return await api(`/api/cases/${id}/status`, { timeout: POLL_TIMEOUT_MS });
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
 }
 
 // ------------------------------------------------------------------ screens: new case
 
 async function renderNew() {
+  const left = screenGuard();
   const c = await ensureConfig();
+  if (left()) return;
   setNav("new");
   const tabs = [["fhir", "From Epic (FHIR)"]];
   if (c.dev_inputs) tabs.push(["testset", "Synthetic test case"], ["paste", "Paste fake notes (development)"]);
@@ -955,6 +1152,7 @@ async function renderNew() {
     loading.hidden = false;
     try {
       const res = await api("/api/cases", { method: "POST", body });
+      if (left()) return;
       location.hash = `#/case/${res.id}`;
     } catch (ex) {
       const fallback =
@@ -978,7 +1176,7 @@ async function loadCase(id) {
   return c;
 }
 
-function notReady(c, hash) {
+function notReady(c) {
   if (c.status === "ready") return false;
   const msg =
     c.status === "error"
@@ -994,13 +1192,14 @@ function notReady(c, hash) {
       route();
     });
   } else {
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(async () => {
-      if (location.hash !== hash) return;
-      const s = await api(`/api/cases/${c.id}/status`);
-      if (s.status !== c.status || s.status === "ready") route();
-      else notReady({ ...c, ...s }, hash);
-    }, 1000);
+    poll(async () => {
+      const left = screenGuard();
+      const s = await caseStatus(c.id);
+      if (left()) return false;
+      if (s && s.status === c.status && s.status !== "ready") return true;
+      route();
+      return false;
+    });
   }
   return true;
 }
@@ -1019,10 +1218,12 @@ function caseNav(c, here) {
 // ------------------------------------------------------------------ screens: secondary review
 
 async function renderReview(id) {
+  const left = screenGuard();
   const cfg = await ensureConfig();
+  if (left()) return;
   setNav("");
   const c = await loadCase(id);
-  if (notReady(c, location.hash)) return;
+  if (left() || notReady(c)) return;
   const b = c.brief;
   const s = b.secondary;
   const h = s.header;
@@ -1121,6 +1322,7 @@ async function renderReview(id) {
         method: "POST",
         body: { decision: btn.dataset.decision, monitoring: document.getElementById("monitoring").checked },
       });
+      if (left()) return;
       app.querySelectorAll("[data-decision]").forEach((x) => x.classList.toggle("on", x === btn));
       document.getElementById("decision-out").innerHTML = commentHtml(res.pa_comment, res.full_note);
       wireComment(res);
@@ -1226,10 +1428,12 @@ function hitHtml(f) {
 }
 
 async function renderCall(id) {
+  const left = screenGuard();
   const cfg = await ensureConfig();
+  if (left()) return;
   setNav("");
   const c = await loadCase(id);
-  if (notReady(c, location.hash)) return;
+  if (left() || notReady(c)) return;
   const b = c.brief;
   const p = b.p2p;
   const facts = new Map(b.facts.map((f) => [f.fact_id, f]));
@@ -1317,7 +1521,7 @@ async function renderCall(id) {
     }
     const t0 = performance.now();
     const res = await api(`/api/cases/${id}/search?q=${encodeURIComponent(term)}`);
-    if (mine !== seq) return;
+    if (mine !== seq || left()) return;
     const ms = Math.round(performance.now() - t0);
     document.getElementById("search-meta").textContent = `${res.hits.length} result(s) · ${ms} ms`;
     document.getElementById("results").innerHTML = res.hits.length
@@ -1336,6 +1540,7 @@ async function renderCall(id) {
   });
   document.getElementById("check-guideline").addEventListener("click", async () => {
     const res = await api(`/api/cases/${id}/guideline`, { method: "POST", body: { text: document.getElementById("guideline").value } });
+    if (left()) return;
     document.getElementById("guideline-out").innerHTML = res.criteria
       .map((cr) => `<div class="crit"><div>${esc(cr.criterion)}</div>
         ${cr.days.length ? `<div class="days">${factLink(`Grid days: ${cr.days.join(", ")}`, cr.fact_ids)}</div>` : `<div class="nomatch">No grid fact addresses this.</div>`}</div>`)
@@ -1421,12 +1626,15 @@ document.addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ screens: post-call log
 
 async function renderLog(id) {
+  const left = screenGuard();
   const cfg = await ensureConfig();
+  if (left()) return;
   setNav("");
   const c = await loadCase(id);
-  if (notReady(c, location.hash)) return;
+  if (left() || notReady(c)) return;
   const b = c.brief;
   const pc = await api(`/api/cases/${id}/postcall`);
+  if (left()) return;
   const d = pc.defaults;
   const accepted = new Set();
   const acceptRows = b.grid.rows
@@ -1502,6 +1710,7 @@ async function renderLog(id) {
     err.hidden = true;
     try {
       const res = await api(`/api/cases/${id}/postcall`, { method: "POST", body });
+      if (left()) return;
       const out = document.getElementById("excel-out");
       out.hidden = false;
       out.innerHTML = `<h3>Ready to paste into the shared Excel file</h3>
@@ -1520,8 +1729,13 @@ async function renderLog(id) {
 
 // ------------------------------------------------------------------ screens: records
 
+let recordsSeq = 0;
 async function renderRecords(tab = "access") {
+  const gone = screenGuard();
+  const seq = ++recordsSeq;
+  const left = () => gone() || seq !== recordsSeq;
   await ensureConfig();
+  if (left()) return;
   setNav("records");
   const tabs = [["access", "Access record"], ["rejections", "Rule rejections"], ["learning", "Learning loop"]];
   let body = "";
@@ -1543,6 +1757,7 @@ async function renderRecords(tab = "access") {
           <td class="small">${Object.entries(i.by_payer).map(([p, v]) => `${esc(p)} ${v[0]}/${v[1]}`).join("; ")}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">No post-call logs yet.</div>`;
   }
+  if (left()) return;
   app.innerHTML = `<div class="pagehead"><h1>Records</h1></div><section class="card">
     <div class="tabs">${tabs.map(([k, l]) => `<button type="button" class="${k === tab ? "on" : ""}" data-rtab="${k}">${esc(l)}</button>`).join("")}</div>
     ${body}</section>`;
@@ -1572,7 +1787,9 @@ function catalogFromPreset(preset) {
 }
 
 async function renderSettings() {
+  const left = screenGuard();
   await ensureConfig();
+  if (left()) return;
   setNav("settings");
   const [s, fhir, updates, presetPayload] = await Promise.all([
     api("/api/settings/model"),
@@ -1580,6 +1797,7 @@ async function renderSettings() {
     api("/api/settings/updates"),
     api("/api/settings/model/presets").catch(() => null),
   ]);
+  if (left()) return;
   const presets =
     presetPayload && presetPayload.presets && presetPayload.presets.length
       ? presetPayload.presets
@@ -2294,8 +2512,13 @@ function wireUpdates(initial) {
   }
 }
 
+let retryOnOnline = false; // the screen on show failed to load for lack of a connection
+
 async function route() {
-  clearTimeout(pollTimer);
+  navToken += 1;
+  const left = screenGuard();
+  retryOnOnline = false;
+  stopPoll();
   stopUpdateWatch();
   if (dialog.open) dialog.close();
   const hash = location.hash || "#/queue";
@@ -2312,15 +2535,32 @@ async function route() {
     }
     return await renderQueue();
   } catch (e) {
+    if (left()) return undefined;
     if (e instanceof ApiError && e.status === 401) return renderLogin();
+    if (e instanceof NetworkError) return renderUnreachable();
     app.innerHTML = `<section class="card"><p class="err">${esc(e.message)}</p></section>`;
     return undefined;
   }
 }
 
+function renderUnreachable() {
+  retryOnOnline = true;
+  app.innerHTML = `<section class="card" data-testid="unreachable">
+    <p class="err" style="margin:0 0 10px">Can't reach the Open P2P server. Check the connection, then try again.</p>
+    <button class="btn primary" type="button" id="retry-load">Try again</button></section>`;
+  document.getElementById("retry-load").addEventListener("click", route);
+}
+
+window.addEventListener("online", () => {
+  if (pollNow) pollNow();
+  else if (retryOnOnline) route();
+});
+
 document.getElementById("signout").addEventListener("click", async () => {
   await api("/api/logout", { method: "POST" });
   state.config = null;
+  state.queue = null;
+  state.queueWanted = QUEUE_PAGE_SIZE;
   location.hash = "#/login";
 });
 

@@ -14,6 +14,7 @@ the row it came from so the packet can tag it and the advisor can open it.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -191,19 +192,20 @@ def news2_by_day(bundle: ChartBundle) -> list[DayScore]:
         if o.kind in by_kind:
             by_kind[o.kind].append(o)
     anchors = sorted({o.datetime for k in ("rr", "spo2", "sbp", "hr", "temp") for o in by_kind[k]})
+    air = sorted(by_kind["o2"] + by_kind["fio2"], key=lambda o: o.datetime)
+    air_times = [o.datetime for o in air]
+    times = {k: [o.datetime for o in v] for k, v in by_kind.items()}
     best: dict[int, DayScore] = {}
     for at in anchors:
         comps: list[ScoreComponent] = []
         for param in NEWS2_PARAMS:
             name = NEWS2_LABELS[param]
             if param == "o2":
-                rows = sorted(
-                    (o for o in by_kind["o2"] + by_kind["fio2"] if o.datetime <= at), key=lambda o: o.datetime
-                )
-                if not rows:
+                i = bisect_right(air_times, at)
+                if not i:
                     comps.append(ScoreComponent(name=name, value="not charted"))
                     continue
-                last = rows[-1]
+                last = air[i - 1]
                 on = _on_oxygen(last)
                 comps.append(
                     ScoreComponent(
@@ -215,11 +217,11 @@ def news2_by_day(bundle: ChartBundle) -> list[DayScore]:
                 )
                 continue
             kind = "avpu" if param == "consciousness" else param
-            rows = [o for o in by_kind[kind] if at - VITAL_SET_WINDOW <= o.datetime <= at]
-            if not rows:
+            i = bisect_right(times[kind], at)  # the latest reading no later than this time
+            if not i or times[kind][i - 1] < at - VITAL_SET_WINDOW:
                 comps.append(ScoreComponent(name=name, value="not charted"))
                 continue
-            last = rows[-1]
+            last = by_kind[kind][i - 1]
             if param == "consciousness":
                 pts = _consciousness_points(last)
                 comps.append(ScoreComponent(name=name, value=last.value, points=pts, obs_id=last.obs_id))

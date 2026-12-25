@@ -462,6 +462,17 @@ def _enrich_problems(result: Result, brief: Brief) -> list[dict[str, Any]]:
     return enriched
 
 
+def _run_belongs_to_assigned_chart(state_path: Path, case: str) -> bool:
+    """Skip a demo download that was saved under a different chart's run folder."""
+    for parent in state_path.parents:
+        if (parent / "chart-mismatch.txt").is_file() or (parent / "sandbox-unidentified.txt").is_file():
+            return False
+        assigned = parent / "case.txt"
+        if assigned.is_file():
+            return assigned.read_text(errors="replace").strip() == case
+    return True
+
+
 def worklist(runs_dir: Path, out_dir: Path) -> dict[str, Any]:
     """One page for the physician across every finished run. Meant to run on the host, outside the sandbox.
 
@@ -475,7 +486,7 @@ def worklist(runs_dir: Path, out_dir: Path) -> dict[str, Any]:
             case = str(json.loads(state_path.read_text())["source"]["id"])
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if case in known:
+        if case in known and _run_belongs_to_assigned_chart(state_path, case):
             latest[case] = state_path.parent
     rows = [_worklist_row(case, known[case], folder) for case, folder in latest.items()]
     order = {step: i for i, step in enumerate(NEXT_STEPS)}

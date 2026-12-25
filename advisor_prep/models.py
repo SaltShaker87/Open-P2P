@@ -161,6 +161,10 @@ class ChartBundle(BaseModel):
     def doc(self, doc_id: str) -> Document | None:
         return next((d for d in self.documents if d.doc_id == doc_id), None)
 
+    def docs_by_id(self) -> dict[str, Document]:
+        """For many lookups in one pass; like doc(), the first document wins. Built fresh, never stored."""
+        return {d.doc_id: d for d in reversed(self.documents)}
+
 
 # ---------------------------------------------------------------- facts
 

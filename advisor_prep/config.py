@@ -177,6 +177,10 @@ class Settings:
     fhir_client_id: str = ""
     fhir_private_key_path: str = ""
     fhir_key_id: str = "advisor-prep-sandbox-1"
+    fhir_concurrency: int = 4  # requests in flight; kept low because Epic's rate limits are per organization
+    fhir_page_size: int = 100  # _count on searches; 0 leaves it out
+    fhir_timeout_seconds: float = 30.0  # read timeout for one request
+    fhir_deadline_seconds: float = 900.0  # one whole chart
     updates_repo: str = "SaltShaker87/Open-P2P"
     updates_auto_check: bool = True
     extra: dict[str, Any] = field(default_factory=dict)
@@ -260,6 +264,10 @@ _MAP = {
     ("fhir", "client_id"): "fhir_client_id",
     ("fhir", "private_key_path"): "fhir_private_key_path",
     ("fhir", "key_id"): "fhir_key_id",
+    ("fhir", "concurrency"): "fhir_concurrency",
+    ("fhir", "page_size"): "fhir_page_size",
+    ("fhir", "timeout_seconds"): "fhir_timeout_seconds",
+    ("fhir", "deadline_seconds"): "fhir_deadline_seconds",
     ("updates", "repo"): "updates_repo",
     ("updates", "auto_check"): "updates_auto_check",
 }

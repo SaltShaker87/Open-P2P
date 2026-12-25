@@ -156,6 +156,7 @@ class ChartBundle(BaseModel):
     nurse_message: str = ""
     free_text: str = ""  # denial reason, quoted guideline text, advisor notes
     as_of: DateTime | None = None  # when the chart was gathered; the "now" for patients not yet discharged
+    gather_warnings: list[str] = Field(default_factory=list)  # chart data that could not be loaded
 
     def doc(self, doc_id: str) -> Document | None:
         return next((d for d in self.documents if d.doc_id == doc_id), None)

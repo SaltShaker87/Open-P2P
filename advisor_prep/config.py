@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -290,10 +291,23 @@ def load_settings(path: Path | None = None) -> Settings:
     return settings
 
 
+# libyaml is about 10x faster; the pure Python loader is the fallback when PyYAML was built without it.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def parse_yaml(text: str) -> Any:
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
+def files_key(paths: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
+    """A cache key that changes when a file in ``paths`` is added, removed, or edited."""
+    return tuple((str(p), st.st_mtime_ns, st.st_size) for p in paths for st in [p.stat()])
+
+
 @cache
 def _load_yaml(name: str, mtime: float) -> dict[str, Any]:
     del mtime  # part of the cache key so edits to the file are picked up without a restart
-    return yaml.safe_load((CONFIG_DIR / name).read_text()) or {}
+    return parse_yaml((CONFIG_DIR / name).read_text()) or {}
 
 
 def load_yaml(name: str) -> dict[str, Any]:

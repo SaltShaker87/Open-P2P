@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -257,11 +258,17 @@ def create_app(
     app.state.worker = worker
     app.state.updates = updates
 
+    # Added first so it sits inside the header middleware and sees whole bodies, which lets
+    # minimum_size work. No response carries the session token in its body (BREACH).
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
     @app.middleware("http")
     async def no_store(request: Request, call_next: Callable[[Request], Any]) -> Response:
         resp: Response = await call_next(request)
         # Nothing stored on personal computers: no browser caching of patient data.
-        resp.headers["Cache-Control"] = "no-store"
+        # The app's own files hold none, so the browser may keep them if it revalidates each time.
+        static = request.url.path.startswith("/static/")
+        resp.headers["Cache-Control"] = "no-cache" if static else "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"

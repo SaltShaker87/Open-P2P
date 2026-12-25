@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from advisor_prep.config import ROOT
+from advisor_prep.config import ROOT, files_key, parse_yaml
 from advisor_prep.gather.base import GatherRequest
 from advisor_prep.models import (
     ChartBundle,
@@ -206,15 +205,20 @@ def bundle_from_case(data: dict[str, Any], source: str = "synthetic") -> ChartBu
 
 
 def load_case_file(path: Path) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text())
+    return parse_yaml(path.read_text())
+
+
+@lru_cache(maxsize=8)
+def _list_testset(key: tuple[tuple[str, int, int], ...]) -> tuple[dict[str, Any], ...]:
+    out = []
+    for path, _, _ in key:
+        d = load_case_file(Path(path))
+        out.append({"id": d["id"], "title": d.get("title", d["id"]), "path": path})
+    return tuple(out)
 
 
 def list_testset(directory: Path | list[Path] | None = None) -> list[dict[str, Any]]:
-    out = []
-    for p in case_files(directory):
-        d = load_case_file(p)
-        out.append({"id": d["id"], "title": d.get("title", d["id"]), "path": str(p)})
-    return out
+    return [dict(c) for c in _list_testset(files_key(case_files(directory)))]
 
 
 class TestsetGatherer:

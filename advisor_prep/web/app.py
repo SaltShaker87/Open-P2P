@@ -59,7 +59,6 @@ from advisor_prep.postcall import (
     excel_row,
     excel_values,
     learning_stats,
-    payer_history,
 )
 from advisor_prep.reference import entry as ref_entry
 from advisor_prep.reference import payer_entries
@@ -737,8 +736,7 @@ def create_app(
         if brief:
             out["brief"] = brief.model_dump(mode="json")
             out["changed"] = _changed_since(row, brief, engine).model_dump()
-            out["learning"] = learning_stats(store.deid_log())
-            out["payer_history"] = payer_history(store.deid_log(), brief.payer)
+            out["learning"], _ = store.deid_derived(learning_stats)
             refs = {r for sec in [*brief.secondary.sections(), brief.p2p.payer_panel] for r in sec.refs}
             out["references"] = {r: ref_entry(r) for r in refs if ref_entry(r)}
             out["payer_references"] = [
@@ -1003,10 +1001,10 @@ def create_app(
     def learning(u: dict[str, Any] = Depends(user)) -> dict[str, Any]:
         del u
         labels = {it["id"]: it.get("label", it["id"]) for it in care_items()}
-        stats = learning_stats(store.deid_log())
+        stats, records = store.deid_derived(learning_stats)
         return {
             "items": [{"id": k, "label": labels.get(k, k), **v} for k, v in sorted(stats.items())],
-            "records": len(store.deid_log()),
+            "records": records,
         }
 
     @app.exception_handler(HTTPException)

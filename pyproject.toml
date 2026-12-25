@@ -44,7 +44,10 @@ extend-immutable-calls = ["fastapi.Depends"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -p no:randomly"
-markers = ["e2e: browser end-to-end tests"]
+markers = [
+    "e2e: browser end-to-end tests",
+    "breaks_network: the test cuts the connection, so the browser logs net::ERR_ lines",
+]
 filterwarnings = [
     "error",
     # Starlette's test client asks for its own fork of httpx; the app itself does not use the test client.

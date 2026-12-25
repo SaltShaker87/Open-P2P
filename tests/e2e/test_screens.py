@@ -7,8 +7,9 @@ import time
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Page, Route, expect
 
+from advisor_prep.storage import Store
 from tests.e2e.conftest import PASSWORD, USER, create_testset_case, shot
 
 pytestmark = pytest.mark.e2e
@@ -583,3 +584,125 @@ def test_theme_switcher_sepia_and_dark(page: Page) -> None:
     # Switch back to light
     switcher.locator("[data-theme-choice=light]").click()
     assert page.evaluate("document.documentElement.dataset.theme") == "light"
+
+
+def seed_queue(tmp_path: Path, count: int, status: str = "ready") -> list[str]:
+    """Bare queue rows written straight to the server's database; the last one is the newest."""
+    store = Store(tmp_path / "e2e.sqlite3")
+    ids = []
+    for i in range(count):
+        cid = store.create_case(
+            created_by=USER,
+            source="testset",
+            patient_name=f"Queue, Patient{i}",
+            mrn=f"SYN-{i}",
+            encounter_id=None,
+            payer="Harvard Pilgrim",
+            nurse_message="",
+            request_type="denial",
+            bundle_json="{}",
+        )
+        store.update_case(cid, status=status, created_at=f"2025-01-01T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}")
+        ids.append(cid)
+    store.close()
+    return ids
+
+
+def set_case(tmp_path: Path, case_id: str, **fields: object) -> None:
+    store = Store(tmp_path / "e2e.sqlite3")
+    store.update_case(case_id, **fields)
+    store.close()
+
+
+def test_queue_show_more(page: Page, tmp_path: Path) -> None:
+    seed_queue(tmp_path, 230)
+    page.reload()
+    rows = page.locator("[data-testid=queue-table] tbody tr")
+    expect(rows).to_have_count(100)
+    expect(page.locator(".pagehead .sub")).to_have_text("230 case(s)")
+    expect(page.locator("[data-testid=shown-count]")).to_have_text("Showing 100 of 230")
+    page.click("[data-testid=show-more]")
+    expect(rows).to_have_count(200)
+    expect(rows.nth(100).locator("a").first).to_be_focused()
+    page.click("[data-testid=show-more]")
+    expect(rows).to_have_count(230)
+    expect(page.locator("[data-testid=show-more]")).to_have_count(0)
+    shot(page, "21_queue_show_more")
+    # leaving and coming back keeps the rows that were loaded
+    page.click("text=New case")
+    page.click("nav >> text=Queue")
+    expect(rows).to_have_count(230)
+
+
+@pytest.mark.breaks_network
+def test_queue_poll_survives_offline_and_keeps_focus(page: Page, tmp_path: Path) -> None:
+    building = seed_queue(tmp_path, 3, status="building")[-1]
+    page.reload()
+    row = page.locator(f"[data-testid=queue-table] tr[data-case='{building}']")
+    expect(row).to_contain_text("Building")
+
+    # unchanged polls leave the DOM and the keyboard focus alone
+    row.locator("a").focus()
+    page.evaluate("window.__row = document.querySelector('[data-testid=queue-table] tbody tr')")
+    page.wait_for_timeout(2800)
+    assert page.evaluate("window.__row.isConnected")
+    expect(row.locator("a")).to_be_focused()
+
+    page.context.set_offline(True)
+    notice = page.locator("[data-testid=conn-lost]")
+    expect(notice).to_be_visible(timeout=5000)
+    set_case(tmp_path, building, status="ready")
+    page.context.set_offline(False)
+    expect(row).to_contain_text("Brief ready", timeout=5000)
+    expect(row.locator("a", has_text="Review")).to_be_focused()  # repainted, focus restored
+    expect(notice).to_be_hidden()
+
+
+@pytest.mark.breaks_network
+def test_poll_retries_while_the_server_is_failing(page: Page, tmp_path: Path) -> None:
+    building = seed_queue(tmp_path, 1, status="building")[0]
+    page.reload()
+    expect(page.locator("[data-testid=queue-table]")).to_contain_text("Building")
+    page.route("**/api/cases/*/status", lambda route: route.abort())  # no `online` event helps here
+    expect(page.locator("[data-testid=conn-lost]")).to_be_visible(timeout=5000)
+    page.unroute("**/api/cases/*/status")
+    set_case(tmp_path, building, status="ready")
+    expect(page.locator("[data-testid=queue-table]")).to_contain_text("Brief ready", timeout=15000)
+    expect(page.locator("[data-testid=conn-lost]")).to_be_hidden()
+
+
+def test_late_case_response_is_not_painted_on_another_screen(page: Page) -> None:
+    cid = create_testset_case(page, "c01")
+    page.click("nav >> text=Queue")
+    expect(page.locator("[data-testid=queue-table]")).to_be_visible()
+
+    held: list[Route] = []
+    page.route(f"**/api/cases/{cid}", lambda route: held.append(route))
+    page.locator("[data-testid=queue-table] a", has_text="Review").click()
+    expect(page).to_have_url(re.compile(f"#/case/{cid}$"))
+    page.wait_for_timeout(200)
+    assert held, "the case request was not intercepted"
+    # let the queue finish loading first, so nothing would paint over a late chart
+    with page.expect_response(lambda r: r.url.split("?")[0].endswith("/api/cases")):
+        page.click("nav >> text=Queue")
+    page.wait_for_timeout(300)
+    expect(page).to_have_url(re.compile("#/queue$"))
+    with page.expect_response(f"**/api/cases/{cid}"):
+        held[0].continue_()
+    page.wait_for_timeout(500)
+    expect(page.locator("[data-testid=day-grid]")).to_have_count(0)
+    expect(page.locator("h1")).to_have_text("Queue")
+
+
+@pytest.mark.breaks_network
+def test_case_opened_offline_recovers(page: Page) -> None:
+    cid = create_testset_case(page, "c01")
+    page.click("nav >> text=Queue")
+    expect(page.locator("[data-testid=queue-table]")).to_be_visible()
+    page.context.set_offline(True)
+    page.locator("[data-testid=queue-table] a", has_text="Review").click()
+    expect(page.locator("[data-testid=unreachable]")).to_be_visible()
+    expect(page.locator("#retry-load")).to_be_visible()
+    page.context.set_offline(False)
+    expect(page.locator("[data-testid=day-grid]")).to_be_visible()
+    expect(page).to_have_url(re.compile(f"#/case/{cid}$"))

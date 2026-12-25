@@ -55,7 +55,8 @@ def find_quote(quote: str, text: str) -> tuple[int, int] | None:
     return start, end
 
 
-@functools.cache  # terms come from config and code, so the set is small and fixed
+# Bounded: most terms come from config, but the draft checker also passes names the agent wrote.
+@functools.lru_cache(maxsize=4096)
 def term_pattern(term: str) -> re.Pattern[str]:
     escaped = re.escape(term.lower()).replace(r"\ ", r"\s+")
     left = r"(?<![a-z0-9])" if term[:1].isalnum() else ""
@@ -63,7 +64,7 @@ def term_pattern(term: str) -> re.Pattern[str]:
     return re.compile(left + escaped + right, re.IGNORECASE)
 
 
-@functools.cache
+@functools.lru_cache(maxsize=4096)
 def _first_word(term: str) -> str | None:
     """The literal text term_pattern(term) cannot match without; None if it is not plain ASCII."""
     head = term.lower().split(" ", 1)[0]
@@ -113,7 +114,7 @@ def strip_day_refs(text: str) -> str:
     return _DAY_REF.sub(" ", text)
 
 
-@functools.cache
+@functools.lru_cache(maxsize=1024)
 def _longest_first(terms: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(sorted({t.lower() for t in terms}, key=len, reverse=True))
 

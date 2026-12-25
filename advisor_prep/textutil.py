@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 _WS = re.compile(r"\s+")
 _NUM = re.compile(r"(?<![A-Za-z])\d+(?:\.\d+)?")
 _DAY_REF = re.compile(r"\b(?:hospital\s+)?day\s*#?\s*(\d+)\b|\bD(\d+)\b|\bHD\s*#?\s*(\d+)\b", re.IGNORECASE)
+# Letters re.IGNORECASE matches against ASCII ones although lower() does not turn them into that letter: İ ı ſ.
+# (The Kelvin sign also matches "k", but lower() already maps it there.)
+_ODD_FOLDS = re.compile("[\u0130\u0131\u017f]")
 
 
 def norm(text: str) -> str:
@@ -51,6 +55,8 @@ def find_quote(quote: str, text: str) -> tuple[int, int] | None:
     return start, end
 
 
+# Bounded: most terms come from config, but the draft checker also passes names the agent wrote.
+@functools.lru_cache(maxsize=4096)
 def term_pattern(term: str) -> re.Pattern[str]:
     escaped = re.escape(term.lower()).replace(r"\ ", r"\s+")
     left = r"(?<![a-z0-9])" if term[:1].isalnum() else ""
@@ -58,8 +64,24 @@ def term_pattern(term: str) -> re.Pattern[str]:
     return re.compile(left + escaped + right, re.IGNORECASE)
 
 
+@functools.lru_cache(maxsize=4096)
+def _first_word(term: str) -> str | None:
+    """The literal text term_pattern(term) cannot match without; None if it is not plain ASCII."""
+    head = term.lower().split(" ", 1)[0]
+    return head if head.isascii() else None
+
+
+def _may_match(text: str, low: str, term: str) -> bool:
+    """Cheap test before running term_pattern(term) over text: False only when it cannot possibly match.
+
+    low is text.lower(). A non-ASCII first word, or text holding one of the odd case folds, goes to the regex.
+    """
+    head = _first_word(term)
+    return head is None or head in low or (not text.isascii() and _ODD_FOLDS.search(text) is not None)
+
+
 def contains_term(text: str, term: str) -> bool:
-    return bool(term_pattern(term).search(text))
+    return _may_match(text, text.lower(), term) and term_pattern(term).search(text) is not None
 
 
 def contains_any(text: str, terms: Iterable[str]) -> bool:
@@ -92,13 +114,20 @@ def strip_day_refs(text: str) -> str:
     return _DAY_REF.sub(" ", text)
 
 
+@functools.lru_cache(maxsize=1024)
+def _longest_first(terms: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(sorted({t.lower() for t in terms}, key=len, reverse=True))
+
+
 def found_terms(text: str, terms: Iterable[str], negation_cues: Iterable[str] = ()) -> set[str]:
     """Return terms present in text. Longer terms win; negated mentions are skipped."""
     low = text.lower()
     taken: list[tuple[int, int]] = []
     out: set[str] = set()
-    cues = sorted({c.lower() for c in negation_cues}, key=len, reverse=True)
-    for term in sorted({t.lower() for t in terms}, key=len, reverse=True):
+    cues = _longest_first(tuple(negation_cues))
+    for term in _longest_first(tuple(terms)):
+        if not _may_match(low, low, term):
+            continue
         for m in term_pattern(term).finditer(low):
             s, e = m.span()
             if any(s < te and e > ts for ts, te in taken):
@@ -110,7 +139,7 @@ def found_terms(text: str, terms: Iterable[str], negation_cues: Iterable[str] = 
     return out
 
 
-def _negated(low: str, start: int, cues: list[str]) -> bool:
+def _negated(low: str, start: int, cues: Sequence[str]) -> bool:
     # Look back within the same clause (up to 6 words).
     window = low[max(0, start - 60) : start]
     window = re.split(r"[.;:\n]|\bbut\b|\bwith\b", window)[-1]

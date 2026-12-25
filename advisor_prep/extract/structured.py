@@ -7,6 +7,7 @@ facts are built by code and quote the record line itself.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta
 
 from advisor_prep.models import (
@@ -137,19 +138,28 @@ def _num(v: str) -> float | None:
     return float(m.group(0)) if m else None
 
 
-def _admins_within(bundle: ChartBundle, start: datetime, hours: float, words: list[str]) -> list[MedAdmin]:
-    end = start + timedelta(hours=hours)
+class _Timeline:
+    """MAR and oxygen rows sorted by time once, so each observation looks up only its own window."""
+
+    def __init__(self, bundle: ChartBundle):
+        self.o2 = sorted((o for o in bundle.observations if o.kind == "o2"), key=lambda o: o.datetime)
+        self.o2_times = [o.datetime for o in self.o2]
+        self.meds = bundle.med_admins
+        self.med_order = sorted(range(len(self.meds)), key=lambda i: self.meds[i].datetime)
+        self.med_times = [self.meds[i].datetime for i in self.med_order]
+
+
+def _admins_within(tl: _Timeline, start: datetime, hours: float, words: list[str]) -> list[MedAdmin]:
+    """Matching doses from 30 minutes before start to `hours` after it, both ends included, in chart order."""
+    lo = bisect_left(tl.med_times, start - timedelta(minutes=30))
+    hi = bisect_right(tl.med_times, start + timedelta(hours=hours))
     out = []
-    for a in bundle.med_admins:
-        if start - timedelta(minutes=30) <= a.datetime <= end:
-            hay = f"{a.medication} {a.fluid_kind or ''} {a.dose or ''}".lower()
-            if any(w in hay for w in words):
-                out.append(a)
+    for i in sorted(tl.med_order[lo:hi]):
+        a = tl.meds[i]
+        hay = f"{a.medication} {a.fluid_kind or ''} {a.dose or ''}".lower()
+        if any(w in hay for w in words):
+            out.append(a)
     return out
-
-
-def _o2_rows(bundle: ChartBundle) -> list[Observation]:
-    return sorted((o for o in bundle.observations if o.kind == "o2"), key=lambda o: o.datetime)
 
 
 def _o2_flow(o: Observation) -> float:
@@ -158,7 +168,7 @@ def _o2_flow(o: Observation) -> float:
     return _num(o.value) or 0.0
 
 
-def obs_fact(o: Observation, bundle: ChartBundle) -> RawFact | None:
+def obs_fact(o: Observation, tl: _Timeline) -> RawFact | None:
     src = SourceRef(
         kind="lab" if o.kind == "lab" else "flowsheet",
         ref_id=o.obs_id,
@@ -189,9 +199,9 @@ def obs_fact(o: Observation, bundle: ChartBundle) -> RawFact | None:
         return mk(Category.OXYGEN, f"Oxygen {flow} by {device}", {"on_oxygen": True, "flow": flow, "device": device})
 
     if o.kind == "spo2" and val is not None and val < 90:
-        prior = [r for r in _o2_rows(bundle) if r.datetime <= o.datetime]
-        before = _o2_flow(prior[-1]) if prior else 0.0
-        after = [r for r in _o2_rows(bundle) if o.datetime < r.datetime <= o.datetime + timedelta(hours=2)]
+        now = bisect_right(tl.o2_times, o.datetime)
+        before = _o2_flow(tl.o2[now - 1]) if now else 0.0
+        after = tl.o2[now : bisect_right(tl.o2_times, o.datetime + timedelta(hours=2))]
         acted = any(_o2_flow(r) > before for r in after)
         ev = {"spo2": o.value, "acted_on": acted}
         if acted:
@@ -209,7 +219,7 @@ def obs_fact(o: Observation, bundle: ChartBundle) -> RawFact | None:
         return mk(Category.VITAL, f"SpO2 {o.value}%", ev)
 
     if o.kind == "sbp" and val is not None and val < 90:
-        acts = _admins_within(bundle, o.datetime, 3, ["bolus", *PRESSORS])
+        acts = _admins_within(tl, o.datetime, 3, ["bolus", *PRESSORS])
         if acts:
             return mk(
                 Category.VITAL_ACTED,
@@ -219,7 +229,7 @@ def obs_fact(o: Observation, bundle: ChartBundle) -> RawFact | None:
         return mk(Category.VITAL, f"Systolic BP {o.value}", {"sbp": o.value, "acted_on": False})
 
     if o.kind == "hr" and val is not None and val > 120:
-        acts = [a for a in _admins_within(bundle, o.datetime, 3, RATE_CONTROL) if a.route.upper() == "IV"]
+        acts = [a for a in _admins_within(tl, o.datetime, 3, RATE_CONTROL) if a.route.upper() == "IV"]
         if acts:
             return mk(
                 Category.VITAL_ACTED,
@@ -233,7 +243,7 @@ def obs_fact(o: Observation, bundle: ChartBundle) -> RawFact | None:
 
     if o.kind == "lab" and o.flag:
         key = next((k for k in LAB_ACTIONS if k in o.name.lower()), None)
-        acts = _admins_within(bundle, o.datetime, 8, LAB_ACTIONS[key]) if key else []
+        acts = _admins_within(tl, o.datetime, 8, LAB_ACTIONS[key]) if key else []
         acts = [a for a in acts if a.route.upper() == "IV" or "bolus" in (a.fluid_kind or "")]
         unit = f" {o.unit}" if o.unit else ""
         if acts:
@@ -313,8 +323,9 @@ def structured_facts(bundle: ChartBundle) -> list[RawFact]:
         f = mar_fact(a)
         if f:
             out.append(f)
+    tl = _Timeline(bundle)
     for o in sorted(bundle.observations, key=lambda x: x.datetime):
-        f = obs_fact(o, bundle)
+        f = obs_fact(o, tl)
         if f:
             out.append(f)
     return out

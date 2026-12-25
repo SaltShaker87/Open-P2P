@@ -54,6 +54,7 @@ class Brief(BaseModel):
     physician_dx: list[str] = Field(default_factory=list)
     physician_phrases: list[str] = Field(default_factory=list)
     extraction_errors: list[str] = Field(default_factory=list)
+    gather_warnings: list[str] = Field(default_factory=list)
     scores: Scores = Field(default_factory=Scores)
     medicare_map: MedicareMap | None = None  # Medicare and Medicare Advantage only
 
@@ -284,6 +285,7 @@ def build_brief(
         physician_dx=sorted(physician_dx),
         physician_phrases=sorted(physician_phrases),
         extraction_errors=list(getattr(extractor, "errors", [])),
+        gather_warnings=list(bundle.gather_warnings),
         scores=scores,
         medicare_map=mmap,
     )

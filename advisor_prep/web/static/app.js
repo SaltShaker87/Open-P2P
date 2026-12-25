@@ -749,6 +749,17 @@ function extractionErrorsHtml(errors) {
   </section>`;
 }
 
+function gatherWarningsHtml(warnings) {
+  if (!warnings || !warnings.length) return "";
+  return `<section class="warn-banner" data-testid="gather-warnings">
+    <strong>Some of the chart could not be loaded from Epic (${warnings.length} item(s)).</strong>
+    This brief was built without them. Check the chart, or create the case again to retry.
+    <details style="margin-top:6px"><summary class="small" style="cursor:pointer">Details</summary>
+      <ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+    </details>
+  </section>`;
+}
+
 function setNav(name) {
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
 }
@@ -1022,6 +1033,7 @@ async function renderReview(id) {
   app.innerHTML = `
     <div class="pagehead"><h1>${esc(c.patient_name)}</h1><span class="sub">${esc(c.mrn)} · ${esc(b.payer)}</span>
       <div class="actions">${caseNav(c, "review")}</div></div>
+    ${gatherWarningsHtml(b.gather_warnings)}
     ${extractionErrorsHtml(b.extraction_errors)}
     ${changed}
     <div class="casehead">
@@ -1227,6 +1239,7 @@ async function renderCall(id) {
   app.innerHTML = `
     <div class="pagehead"><h1>Peer-to-peer: ${esc(c.patient_name)}</h1><span class="sub">${esc(b.payer)}</span>
       <div class="actions">${caseNav(c, "call")}</div></div>
+    ${gatherWarningsHtml(b.gather_warnings)}
     ${extractionErrorsHtml(b.extraction_errors)}
     <section class="opening" data-testid="opening">${p.opening.sentences.map((s) => `<p>${factLink(s.text, s.fact_ids)}</p>`).join("") || "<p class='none'>No opening statement could be built from checked facts.</p>"}</section>
     <div class="call-layout">

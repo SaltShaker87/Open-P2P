@@ -48,3 +48,9 @@ base_url = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4"
 token_url = "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/token"
 client_id = ""
 private_key_path = ""
+# Loading a chart: requests in flight at once (keep low, Epic limits request rates), rows asked for per page,
+# seconds to wait for one answer, and seconds allowed for one whole chart.
+concurrency = 4
+page_size = 100
+timeout_seconds = 30
+deadline_seconds = 900

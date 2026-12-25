@@ -11,10 +11,16 @@ from __future__ import annotations
 
 import html
 import logging
+import random
 import re
+import threading
 import time
 import uuid
-from datetime import datetime
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -73,8 +79,35 @@ EPIC_CLASS_CODE = {
 }
 
 
+# Retries are for failures that usually pass on their own. Other 4xx answers will not change, so they never retry.
+RETRY_STATUS = {429, 502, 503, 504}
+MAX_ATTEMPTS = 3
+BACKOFF_BASE_S = 0.5
+BACKOFF_CAP_S = 8.0
+RETRY_AFTER_CAP_S = 60.0
+CONNECT_TIMEOUT_S = 5.0
+
+
 class FhirError(RuntimeError):
     pass
+
+
+class FhirDeadlineError(FhirError):
+    """The whole gather ran out of time. It fails the request instead of returning part of a chart."""
+
+
+def _retry_delay(attempt: int, retry_after: str | None = None) -> float:
+    """Seconds to wait before the next try: what the server asked for, else capped backoff with jitter."""
+    if retry_after:
+        try:
+            if retry_after.strip().isdigit():
+                wait = float(retry_after)
+            else:
+                wait = (parsedate_to_datetime(retry_after) - datetime.now(UTC)).total_seconds()
+            return min(max(wait, 0.0), RETRY_AFTER_CAP_S)
+        except (TypeError, ValueError):
+            pass
+    return min(BACKOFF_CAP_S, BACKOFF_BASE_S * 2 ** (attempt - 1)) * random.uniform(0.5, 1.5)
 
 
 def _dt(s: str | None) -> datetime | None:
@@ -354,10 +387,50 @@ class EpicFhirGatherer:
         ):
             raise FhirError("Before IT approval only Epic's test environment (fhir.epic.com) is allowed")
         self.s = settings
-        self.http = httpx.Client(timeout=60, transport=transport)
+        self.concurrency = max(1, settings.fhir_concurrency)
+        self.http = httpx.Client(timeout=self._timeout(), transport=transport)
+        self._slots = threading.BoundedSemaphore(self.concurrency)  # requests in flight, across all threads
+        self._token_lock = threading.Lock()
         self._token: str | None = None
         self._token_exp = 0.0
-        self.missing: list[str] = []  # data categories that could not be read (spec open question 7)
+        self._deadline = float("inf")  # set by gather()
+        self._attempts = MAX_ATTEMPTS
+        self.missing: list[str] = []  # data that could not be read (spec open question 7)
+
+    # -- transport
+    def _time_left(self) -> float:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise FhirDeadlineError(
+                f"Loading the chart from Epic took longer than {self.s.fhir_deadline_seconds:g} seconds, "
+                "so nothing was saved. Please try again."
+            )
+        return left
+
+    def _timeout(self, left: float = float("inf")) -> httpx.Timeout:
+        read = min(self.s.fhir_timeout_seconds, left)
+        return httpx.Timeout(read, connect=min(CONNECT_TIMEOUT_S, read))
+
+    def _send(
+        self, send: Callable[[httpx.Timeout], httpx.Response], slot: AbstractContextManager[Any]
+    ) -> httpx.Response:
+        """Run one request, retrying passing failures. The slot stays held while waiting, to ease off the server."""
+        attempt = 0
+        while True:
+            attempt += 1
+            with slot:
+                try:
+                    r = send(self._timeout(self._time_left()))
+                except httpx.TransportError:
+                    self._time_left()
+                    if attempt >= self._attempts:
+                        raise
+                    delay = _retry_delay(attempt)
+                else:
+                    if r.status_code not in RETRY_STATUS or attempt >= self._attempts:
+                        return r
+                    delay = _retry_delay(attempt, r.headers.get("Retry-After"))
+                time.sleep(min(delay, self._time_left()))
 
     # -- auth (SMART backend services)
     def _assertion(self) -> str:
@@ -386,16 +459,25 @@ class EpicFhirGatherer:
         return jwt.encode(claims, key, algorithm="RS384", headers=headers)
 
     def token(self) -> str:
+        with self._token_lock:  # one sign-in, however many threads ask
+            return self._fetch_token()
+
+    def _fetch_token(self) -> str:
         if self._token and time.time() < self._token_exp - 30:
             return self._token
         try:
-            r = self.http.post(
-                self.s.fhir_token_url,
-                data={
-                    "grant_type": "client_credentials",
-                    "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-                    "client_assertion": self._assertion(),
-                },
+            # A new assertion on each try: its id may only be used once. No slot, as callers may hold them all.
+            r = self._send(
+                lambda timeout: self.http.post(
+                    self.s.fhir_token_url,
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                        "client_assertion": self._assertion(),
+                    },
+                    timeout=timeout,
+                ),
+                slot=nullcontext(),
             )
         except httpx.HTTPError as e:
             raise FhirError(f"Could not reach Epic token server ({type(e).__name__}).") from e
@@ -415,6 +497,7 @@ class EpicFhirGatherer:
     def test_connection(self, sample_patient_id: str | None = "e0w0LEDCYtfckT6N.CkJKCw3") -> dict[str, Any]:
         """Verify JWT sign-in with Epic and optionally read one fake sandbox patient."""
         t0 = time.monotonic()
+        self._attempts = 1  # a connection test should report the first answer, quickly
         try:
             self.token()
             patient_name = ""
@@ -447,15 +530,27 @@ class EpicFhirGatherer:
             "message": f"Connected to Epic FHIR in {elapsed} ms.{extra}",
         }
 
+    def _read(
+        self, url: str, params: dict[str, str] | None, headers: dict[str, str], timeout: httpx.Timeout
+    ) -> httpx.Response:
+        with self.http.stream("GET", url, params=params, headers=headers, timeout=timeout) as r:
+            body = bytearray()
+            for chunk in r.iter_bytes():
+                self._time_left()  # a trickling answer never trips the read timeout
+                body += chunk
+        kept = [(k, v) for k, v in r.headers.multi_items() if k != "content-encoding"]  # body is decoded now
+        return httpx.Response(r.status_code, headers=kept, content=bytes(body), request=r.request)
+
     def _get(
         self, path: str, params: dict[str, str] | None = None, accept: str = "application/fhir+json"
     ) -> httpx.Response:
         url = path if path.startswith("http") else f"{self.s.fhir_base_url.rstrip('/')}/{path}"
         try:
-            r = self.http.get(
-                url,
-                params=params,
-                headers={"Authorization": f"Bearer {self.token()}", "Accept": accept},
+            r = self._send(
+                lambda timeout: self._read(
+                    url, params, {"Authorization": f"Bearer {self.token()}", "Accept": accept}, timeout
+                ),
+                slot=self._slots,
             )
         except httpx.TimeoutException as e:
             raise FhirError(
@@ -467,47 +562,65 @@ class EpicFhirGatherer:
             raise FhirError(f"GET {path} -> {r.status_code}")
         return r
 
-    def _search(self, resource: str, params: dict[str, str]) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
+    def _pages(self, resource: str, params: dict[str, str]) -> Iterator[list[dict[str, Any]]]:
+        if self.s.fhir_page_size > 0:
+            params = {**params, "_count": str(self.s.fhir_page_size)}
         try:
             bundle = self._get(resource, params).json()
             while True:
-                out.extend(
+                yield [
                     e["resource"]
                     for e in bundle.get("entry", [])
                     if e.get("resource", {}).get("resourceType") == resource
-                )
+                ]
                 nxt = next((ln["url"] for ln in bundle.get("link", []) if ln.get("relation") == "next"), None)
                 if not nxt:
                     break
                 bundle = self._get(nxt).json()
+        except FhirDeadlineError:
+            raise
         except FhirError as e:
             self.missing.append(f"{resource}: {e}")
             log.warning("FHIR %s unavailable: %s", resource, e)
-        return out
 
-    def _notes(self, patient_id: str, enc: Encounter) -> list[Document]:
-        docs = []
-        refs = self._search(
+    def _search(self, resource: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        return [r for page in self._pages(resource, params) for r in page]
+
+    def _note_text(self, ref: dict[str, Any]) -> tuple[str, list[str]]:
+        """Body of the first attachment that can be read, else what went wrong with each one."""
+        failures: list[str] = []
+        for c in ref.get("content", []):
+            att = c.get("attachment", {})
+            if att.get("url"):
+                try:
+                    r = self._get(att["url"], accept=att.get("contentType") or "text/plain")
+                except FhirDeadlineError:
+                    raise
+                except FhirError as e:
+                    failures.append(f"Binary {att['url']}: {e}")
+                    continue
+                return (html_to_text(r.text) if "html" in (att.get("contentType") or "") else r.text), []
+        return "", failures
+
+    def _notes(self, patient_id: str, enc: Encounter, pool: ThreadPoolExecutor) -> list[Document]:
+        pending: list[tuple[int, dict[str, Any], datetime, Future[tuple[str, list[str]]]]] = []
+        i = 0
+        # Note bodies start loading as each page of the list arrives.
+        for page in self._pages(
             "DocumentReference",
             {"patient": patient_id, "encounter": enc.encounter_id, "category": "clinical-note"},
-        )
-        for i, ref in enumerate(refs):
-            when = _dt(ref.get("date")) or _dt((ref.get("context", {}).get("period") or {}).get("start"))
-            if when is None:
-                continue
+        ):
+            for ref in page:
+                when = _dt(ref.get("date")) or _dt((ref.get("context", {}).get("period") or {}).get("start"))
+                if when is not None:
+                    pending.append((i, ref, when, pool.submit(self._note_text, ref)))
+                i += 1
+        docs = []
+        for i, ref, when, body in pending:  # in list order, whichever body arrived first
             doc_type = _text(ref.get("type")) or "Note"
             author = ", ".join(a.get("display", "") for a in ref.get("author", []) if a.get("display")) or "Unknown"
-            text = ""
-            for c in ref.get("content", []):
-                att = c.get("attachment", {})
-                if att.get("url"):
-                    try:
-                        r = self._get(att["url"], accept=att.get("contentType") or "text/plain")
-                        text = html_to_text(r.text) if "html" in (att.get("contentType") or "") else r.text
-                        break
-                    except FhirError as e:
-                        self.missing.append(f"Binary {att['url']}: {e}")
+            text, failures = body.result()
+            self.missing.extend(f"{doc_type}, {author}, {when:%Y-%m-%d %H:%M} - {f}" for f in failures)
             if text.strip():
                 docs.append(
                     Document(
@@ -524,6 +637,8 @@ class EpicFhirGatherer:
     def _search_patient_by_identifier(self, identifier: str) -> dict[str, Any] | None:
         try:
             bundle = self._get("Patient", {"identifier": identifier}).json()
+        except FhirDeadlineError:
+            raise
         except FhirError:
             return None
         for entry in bundle.get("entry", []):
@@ -556,6 +671,8 @@ class EpicFhirGatherer:
     def gather(self, request: GatherRequest) -> ChartBundle:
         if not request.patient_id or not request.patient_id.strip():
             raise ValueError("FHIR gathering needs a patient id")
+        self.missing = []
+        self._deadline = time.monotonic() + self.s.fhir_deadline_seconds
         pid, patient = self._resolve_patient(request.patient_id)
         if request.encounter_id:
             enc = map_encounter(self._get(f"Encounter/{request.encounter_id}").json())
@@ -567,25 +684,31 @@ class EpicFhirGatherer:
                 raise FhirError("No encounter found for this patient")
             encs.sort(key=lambda e: (e.get("period") or {}).get("start", ""), reverse=True)
             enc = map_encounter(encs[0])
-        docs = self._notes(pid, enc)
-        reqs = {
-            r.get("id", ""): r
-            for r in self._search("MedicationRequest", {"patient": pid, "encounter": enc.encounter_id})
-        }
-        admins = [
-            m
-            for i, r in enumerate(
-                self._search("MedicationAdministration", {"patient": pid, "context": enc.encounter_id})
-            )
-            if (m := map_med_admin(r, reqs, i))
-        ]
-        obs: list[Observation] = []
-        for cat in ("vital-signs", "laboratory"):
-            for i, r in enumerate(
-                self._search("Observation", {"patient": pid, "category": cat, "date": f"ge{enc.arrival:%Y-%m-%d}"})
-            ):
-                obs.extend(map_observation(r, i))
-        coverage = map_coverage(self._search("Coverage", {"patient": pid}))
+        since = f"ge{enc.arrival:%Y-%m-%d}"
+        # The rest of the chart does not depend on itself, so it loads side by side. _slots caps the requests.
+        with (
+            ThreadPoolExecutor(self.concurrency, "fhir-note") as note_pool,
+            ThreadPoolExecutor(6, "fhir-search") as pool,
+        ):
+            try:
+                docs_f = pool.submit(self._notes, pid, enc, note_pool)
+                reqs_f = pool.submit(self._search, "MedicationRequest", {"patient": pid, "encounter": enc.encounter_id})
+                admins_f = pool.submit(
+                    self._search, "MedicationAdministration", {"patient": pid, "context": enc.encounter_id}
+                )
+                obs_fs = [
+                    pool.submit(self._search, "Observation", {"patient": pid, "category": cat, "date": since})
+                    for cat in ("vital-signs", "laboratory")
+                ]
+                coverage_f = pool.submit(self._search, "Coverage", {"patient": pid})
+                docs = docs_f.result()
+                reqs = {r.get("id", ""): r for r in reqs_f.result()}
+                admins = [m for i, r in enumerate(admins_f.result()) if (m := map_med_admin(r, reqs, i))]
+                obs = [o for f in obs_fs for i, r in enumerate(f.result()) for o in map_observation(r, i)]
+                coverage = map_coverage(coverage_f.result())
+            except BaseException:
+                self._deadline = 0.0  # stop the other threads at their next request
+                raise
         return ChartBundle(
             source="fhir",
             patient=patient,
@@ -597,4 +720,5 @@ class EpicFhirGatherer:
             nurse_message=request.nurse_message,
             free_text=request.free_text,
             as_of=datetime.now(),
+            gather_warnings=sorted(self.missing),
         )

@@ -97,6 +97,7 @@ def finalize_facts(
     facts: dict[str, Fact] = {}
     rejections: list[Violation] = []
     window = timedelta(hours=settings.admission_window_hours)
+    docs = bundle.docs_by_id()
     for raw in raws:
         when = raw.datetime or raw.source.datetime
         if when is None:
@@ -119,7 +120,7 @@ def finalize_facts(
                     )
                 )
                 continue
-        problems = engine.check_raw_fact(raw, bundle, day, physician_dx, physician_phrases)
+        problems = engine.check_raw_fact(raw, bundle, day, physician_dx, physician_phrases, docs)
         if problems:
             rejections.extend(problems)
             continue
